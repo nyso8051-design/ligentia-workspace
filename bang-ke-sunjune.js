@@ -2319,7 +2319,7 @@
                   <div class="sj-truck-combo">
                     <input id="sjTruckCode" type="text" class="sj-multi-inline" placeholder="VD: 8T · hoặc 5T 1.25T 40HC" aria-label="Type of Truck">
                     <select id="sjTruckQuick" class="sj-truck-quick" aria-label="Chọn nhanh loại xe" title="Chọn nhanh 1 loại xe / Cont">
-                      <option value="">Chọn ▾</option>
+                      <option value="">Chọn</option>
                       ${buildVehicleOptionsHtml("")}
                     </select>
                   </div>
