@@ -1,6 +1,7 @@
 /* Ligentia WorkSpace — Tab 2: Bảng kê Sunjune (Form chuẩn 18 cột, gộp thông minh & tính Tariff tự động) */
 (function () {
   const STORAGE_KEY = "lg_sunjune_v2";
+  const ARCHIVE_KEY = "lg_sunjune_archive_v1";
   const LEGACY_KEY = "lg_sunjune_v1";
 
   const TRUCK_COLS = [
@@ -84,20 +85,106 @@
   const getTariff = (key) => VN_TARIFF.find((t) => t.key === key) || VN_TARIFF.find((t) => t.key === "sunjune");
   const getVehicle = (code) => VEHICLE_OPTIONS.find((v) => v.code === code) || VEHICLE_OPTIONS[4];
 
+  function detectFclCodeFromToken(raw) {
+    const orig = String(raw || "").trim().toUpperCase();
+    if (!orig) return null;
+    const hasFootMark = /['"]/.test(orig);
+    const s = orig
+      .replace(/^\d+\s*[*X×]\s*/i, "")
+      .replace(/['"\s\-_]+/g, "");
+    if (!s) return null;
+    if (s === "FCL20GP" || s === "20GP" || s === "20DC" || s === "20FT" || (hasFootMark && s === "20")) return "FCL-20GP";
+    if (s === "FCL40GP" || s === "40GP") return "FCL-40GP";
+    if (s === "FCL40DC" || s === "40DC") return "FCL-40DC";
+    if (s === "FCL40HCNOR" || s === "40HCNOR" || s === "40HQNOR") return "FCL-40HCNOR";
+    if (s === "FCL40NOR" || s === "40NOR") return "FCL-40NOR";
+    if (s === "FCL40HC" || s === "40HC" || s === "40HQ" || s === "40FT" || (hasFootMark && s === "40")) return "FCL-40HC";
+    if (s === "FCL45HC" || s === "45HC" || s === "45HQ" || (hasFootMark && s === "45")) return "FCL-45HC";
+    return null;
+  }
+
+  function resolveVehicleCode(rawToken, volumeToken = "", fallbackCode = "8T") {
+    const raw = String(rawToken || "").trim();
+    const volFcl = detectFclCodeFromToken(volumeToken);
+
+    // Nếu cột Volume ghi rõ cỡ Cont (VD: 40HCNOR, 40HC, 40GP, 20GP, 40') -> luôn ưu tiên nhận diện FCL tương ứng
+    if (volFcl) return volFcl;
+
+    if (raw) {
+      const exact = VEHICLE_OPTIONS.find((v) => v.code.toUpperCase() === raw.toUpperCase());
+      if (exact) return exact.code;
+      const fcl = detectFclCodeFromToken(raw);
+      if (fcl) return fcl;
+
+      const cleaned = raw.toUpperCase().replace(/,/g, ".").replace(/\s+/g, "");
+      if (cleaned === "FCL") return "FCL-40HC";
+
+      const lclMatch = /^(\d+(?:\.\d+)?)T?$/.exec(cleaned);
+      if (lclMatch) {
+        const num = parseFloat(lclMatch[1]);
+        const foundLcl = VEHICLE_OPTIONS.find((v) => !v.isFcl && parseFloat(v.code) === num);
+        if (foundLcl) return foundLcl.code;
+      }
+    }
+
+    const fb = VEHICLE_OPTIONS.find((v) => v.code === fallbackCode);
+    return fb ? fb.code : "8T";
+  }
+
+  function splitTruckTokens(str) {
+    const pre = String(str || "")
+      .replace(/(\d+)\s*[*xX×]\s*/g, "")
+      .replace(/40\s*['"]?\s*HC\s+NOR/gi, "40HCNOR")
+      .replace(/40\s*['"]?\s*(HC|GP|DC|NOR|HQ)/gi, "40$1")
+      .replace(/20\s*['"]?\s*(GP|DC)/gi, "20$1")
+      .replace(/45\s*['"]?\s*(HC|HQ)/gi, "45$1")
+      .replace(/FCL\s*-\s*/gi, "FCL-");
+    return pre
+      .split(/[\s,;|\n\r]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+
+  function isKnownVehicleToken(tok) {
+    const raw = String(tok || "").trim();
+    if (!raw) return false;
+    if (VEHICLE_OPTIONS.some((v) => v.code.toUpperCase() === raw.toUpperCase())) return true;
+    if (detectFclCodeFromToken(raw)) return true;
+    const cleaned = raw.toUpperCase().replace(/,/g, ".").replace(/\s+/g, "");
+    if (cleaned === "FCL") return true;
+    const m = /^(\d+(?:\.\d+)?)T$/.exec(cleaned);
+    if (m) return VEHICLE_OPTIONS.some((v) => !v.isFcl && parseFloat(v.code) === parseFloat(m[1]));
+    return false;
+  }
+
   let sjState = {
     title: "BẢNG TỔNG HỢP PHÁT SINH",
     sheetName: "",
+    fileName: "",
     defaultFactory: "sunjune",
     vatOn: true,
     vatRate: 8,
+    activeArchiveId: "",
     trips: [],
   };
 
+  let sjArchives = [];
   let editingTripId = null;
   let draft = null;
   let manualLocks = { extraTrucks: false, waitHours: false, overnightCount: false, note: false };
   let searchQuery = "";
   let showTariffDrawer = false;
+  let showArchiveDrawer = false;
+  let entryMode = "form"; // "form" | "batch"
+  let batchState = {
+    rawText: "",
+    defaultTenda: true,
+    autoCombineEmptyTruck: true,
+    deductLunch: true,
+    rows: [],
+  };
+  let undoStack = [];
+  let inlineDateEditTripId = null;
 
   const MONTHS_EN = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 
@@ -171,6 +258,22 @@
       .map((trip, origIdx) => ({ trip, origIdx, sortKey: keys[origIdx] }))
       .sort((a, b) => a.sortKey - b.sortKey || a.origIdx - b.origIdx)
       .map((x) => x.trip);
+  }
+
+  function shortDateToIso(str) {
+    const info = parseDateInfo(str);
+    if (!info) return todayIso();
+    const yr = info.year != null ? info.year : new Date().getFullYear();
+    return `${yr}-${String(info.month).padStart(2, "0")}-${String(info.day).padStart(2, "0")}`;
+  }
+
+  function shiftShortDate(str, deltaDays) {
+    const iso = shortDateToIso(str);
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+    if (!m) return formatShortDate(todayIso());
+    const d = new Date(+m[1], +m[2] - 1, +m[3]);
+    d.setDate(d.getDate() + deltaDays);
+    return `${String(d.getDate()).padStart(2, "0")}.${MONTHS_EN[d.getMonth()]}`;
   }
 
   function normalizeTimeStr(str) {
@@ -273,19 +376,71 @@
     return { days, label };
   }
 
-  /* ---------- Phân tích cụm dòng từ dữ liệu nhập (Merge vs Split theo quy tắc) ---------- */
+  /* ---------- Phân tích cụm dòng từ dữ liệu nhập (Hỗ trợ nhiều loại xe / FCL+LCL lẫn nhau, Merge vs Split chuẩn) ---------- */
   function expandDraftRows(t) {
+    // Nếu có mảng explicitRows (từ Nhập hàng loạt / nạp lại Excel có ô Ref/Shipment xen kẽ trống)
+    if (Array.isArray(t.explicitRows) && t.explicitRows.length > 1) {
+      const vehCode = resolveVehicleCode(t.truckCode, t.explicitRows[0]?.volume || "", "8T");
+      const veh = getVehicle(vehCode);
+      const rawIns = splitTimeTokens(t.inTimesText);
+      const rawOuts = splitTimeTokens(t.outTimesText);
+      const inVal = rawIns[0] || "";
+      const outVal = rawOuts[0] || (rawIns.length === 2 ? rawIns[1] : "");
+      const rows = t.explicitRows.map((er) => ({
+        ref: er.ref || "",
+        shipment: er.shipment || "",
+        booking: er.booking || "",
+        contNo: er.contNo || "",
+        truckCode: veh.code,
+        veh,
+        volume: er.volume || (veh.isFcl ? veh.defaultVol : ""),
+        inTime: inVal,
+        outTime: outVal,
+      }));
+      let maxVolIdx = 0;
+      let maxVol = -Infinity;
+      rows.forEach((r, idx) => {
+        const s = String(r.volume || "").trim();
+        if (/^\d+(?:[.,]\d+)?$/.test(s)) {
+          const n = parseFloat(s.replace(",", "."));
+          if (isFinite(n) && n > maxVol) {
+            maxVol = n;
+            maxVolIdx = idx;
+          }
+        }
+      });
+      const hasMaxVol = maxVol > -Infinity;
+      rows.forEach((r, idx) => {
+        r.isMaxVol = hasMaxVol && idx === maxVolIdx;
+      });
+      return {
+        rows,
+        rowCount: rows.length,
+        mergeCont: true,
+        mergeTime: true,
+        mergeCost: false,
+        mergeMeta: true,
+        costRowIdx: maxVolIdx,
+        splitCosts: false,
+        isSplitByTruck: false,
+        isSplitByCont: false,
+        isSplitByMixedFclVol: false,
+      };
+    }
+
     const refs = splitTokens(t.bookingRefsText);
     const ships = splitTokens(t.shipmentsText);
     const bks = splitTokens(t.bookingsText);
     const conts = splitTokens(t.contsText);
     const vols = splitTokens(t.volumesText);
+    const truckTokens = splitTruckTokens(t.truckCode);
     const rawIns = splitTimeTokens(t.inTimesText);
     const rawOuts = splitTimeTokens(t.outTimesText);
 
     // Nếu người dùng dán/nhập cả giờ In & Out (2 mốc giờ) vào riêng ô In trong khi ô Out đang trống -> ghép thành 1 cặp In–Out
     const singlePairInOneBox =
       conts.length <= 1 &&
+      truckTokens.length <= 1 &&
       rawOuts.length === 0 &&
       rawIns.length === 2 &&
       parseTimeToMins(rawIns[0]) !== null &&
@@ -297,26 +452,51 @@
     const validOuts = outs.filter((s) => parseTimeToMins(s) !== null);
     const timeRowCount = Math.max(validIns.length, validOuts.length);
 
-    const rowCount = Math.max(1, bks.length, conts.length, timeRowCount, refs.length > 1 ? refs.length : 1, ships.length > 1 ? ships.length : 1);
+    const volFclCodes = vols.map((v) => detectFclCodeFromToken(v));
+    const distinctVolFcl = new Set(volFclCodes.filter(Boolean));
+
+    const rowCount = Math.max(
+      1,
+      bks.length,
+      conts.length,
+      truckTokens.length,
+      timeRowCount,
+      refs.length > 1 ? refs.length : 1,
+      ships.length > 1 ? ships.length : 1,
+      distinctVolFcl.size > 1 ? vols.length : 1
+    );
+
+    const isSplitByTruck = truckTokens.length > 1;
     const isSplitByCont = conts.length > 1;
     const isSplitByTime = validIns.length > 1 || validOuts.length > 1;
-    const splitCosts = isSplitByCont || isSplitByTime;
+    const isSplitByMixedFclVol = distinctVolFcl.size > 1;
+    const splitCosts = isSplitByTruck || isSplitByCont || isSplitByTime || isSplitByMixedFclVol;
 
-    const veh = getVehicle(t.truckCode);
+    const fallbackCode = resolveVehicleCode(truckTokens[0] || t.truckCode, vols[0] || "", "8T");
     const rows = [];
     for (let i = 0; i < rowCount; i++) {
-      const refVal = refs.length === 1 ? (i === 0 ? refs[0] : "") : refs[i] || "";
-      const shipVal = ships.length === 1 ? (i === 0 ? ships[0] : "") : ships[i] || "";
-      const bkVal = bks.length === 1 ? (i === 0 ? bks[0] : "") : bks[i] || "";
+      // Nếu 1 Booking / 1 Ref / 1 Shipment đi cùng nhiều Cont FCL -> lặp mã sang từng Cont như bảng kê chuẩn
+      const repeatSingleId = isSplitByCont && !isSplitByTruck;
+      const refVal = refs.length === 1 ? (repeatSingleId || i === 0 ? refs[0] : "") : refs[i] || "";
+      const shipVal = ships.length === 1 ? (repeatSingleId || i === 0 ? ships[0] : "") : ships[i] || "";
+      const bkVal = bks.length === 1 ? (repeatSingleId || i === 0 ? bks[0] : "") : bks[i] || "";
       const contVal = conts.length <= 1 ? (conts[0] || "") : conts[i] || "";
-      const volVal = vols[i] || (veh.isFcl ? veh.defaultVol : "");
-      const inVal = ins.length <= 1 ? (ins[0] || "") : ins[i] || "";
-      const outVal = outs.length <= 1 ? (outs[0] || "") : outs[i] || "";
+
+      const rawTruckForRow = truckTokens.length > 1 ? truckTokens[i] || truckTokens[truckTokens.length - 1] : truckTokens[0] || "";
+      const rawVol = vols[i] || "";
+      const rowTruckCode = resolveVehicleCode(rawTruckForRow, rawVol, fallbackCode);
+      const rowVeh = getVehicle(rowTruckCode);
+      const volVal = rawVol || (rowVeh.isFcl ? rowVeh.defaultVol : "");
+
+      const inVal = ins.length <= 1 ? (splitCosts && ins.length === 0 ? "" : ins[0] || "") : ins[i] || "";
+      const outVal = outs.length <= 1 ? (splitCosts && outs.length === 0 ? "" : outs[0] || "") : outs[i] || "";
       rows.push({
         ref: refVal,
         shipment: shipVal,
         booking: bkVal,
         contNo: contVal,
+        truckCode: rowTruckCode,
+        veh: rowVeh,
         volume: volVal,
         inTime: inVal,
         outTime: outVal,
@@ -338,7 +518,7 @@
         maxVolIdx = idx;
       }
     });
-    const hasMaxVol = rowCount > 1 && maxVol > -Infinity;
+    const hasMaxVol = !splitCosts && rowCount > 1 && maxVol > -Infinity;
     rows.forEach((r, idx) => {
       r.isMaxVol = hasMaxVol && idx === maxVolIdx;
     });
@@ -347,12 +527,15 @@
     return {
       rows,
       rowCount,
-      mergeCont: !isSplitByCont && rowCount > 1,
-      mergeTime: !isSplitByTime && rowCount > 1,
+      mergeCont: isCombine,
+      mergeTime: isCombine, // Chỉ merge In/Out/Loading khi thực sự là combine, KHÔNG merge nhầm khi tách nhiều Cont
       mergeCost: false, // 6 cột tiền (Cước xe..Tổng trả) KHÔNG bao giờ merge
       mergeMeta: isCombine, // NOTE, Hoá đơn Misa, Tiền Misa merge khi combine
       costRowIdx: splitCosts ? -1 : maxVolIdx,
       splitCosts,
+      isSplitByTruck,
+      isSplitByCont,
+      isSplitByMixedFclVol,
     };
   }
 
@@ -443,7 +626,7 @@
 
   function calcTripDetails(t) {
     const expanded = expandDraftRows(t);
-    const veh = getVehicle(t.truckCode);
+    const veh = expanded.rows[0].veh || getVehicle(resolveVehicleCode(t.truckCode));
     const tariff = getTariff(t.factoryKey || sjState.defaultFactory);
     const baseVnd = Number(tariff.vnd[veh.colIdx]) || 0;
     const truckUnit = round3(baseVnd * FUEL_FACTOR);
@@ -458,7 +641,7 @@
 
     if (!expanded.splitCosts) {
       // Combine chung 1 chuyến / 1 Cont: chỉ tính 1 lần duy nhất
-      const timing = computeTimingForPair(expanded.rows[0].inTime, expanded.rows[0].outTime, t.truckCode, t.deductLunch, t.nextDay);
+      const timing = computeTimingForPair(expanded.rows[0].inTime, expanded.rows[0].outTime, veh.code, t.deductLunch, t.nextDay);
       const extraTrucks = Math.max(0, Number(t.extraTrucks) || 0);
       const waitHours = Math.max(0, Number(t.waitHours) || 0);
       const overnightCount = Math.max(0, Number(t.overnightCount) || 0);
@@ -471,6 +654,10 @@
       const totalFee = round3(truckFee + waitAndOvernight + shellFee + tendaFee + tollFee);
 
       const lineCalc = {
+        veh,
+        baseVnd,
+        truckUnit,
+        overnightUnit,
         timing,
         extraTrucks,
         cancelCount,
@@ -501,22 +688,31 @@
       };
     }
 
-    // Tách theo từng Cont / từng cặp In-Out: mỗi dòng tính riêng
+    // Tách theo từng loại xe / từng Cont / từng cặp In-Out: mỗi dòng dùng đúng đơn giá xe/Cont của chính nó
     const lineCalcs = expanded.rows.map((r, idx) => {
-      const timing = computeTimingForPair(r.inTime, r.outTime, t.truckCode, t.deductLunch, t.nextDay);
+      const rowVeh = r.veh || veh;
+      const rowBaseVnd = Number(tariff.vnd[rowVeh.colIdx]) || 0;
+      const rowTruckUnit = round3(rowBaseVnd * FUEL_FACTOR);
+      const rowOvernightUnit = round3(rowBaseVnd * FUEL_FACTOR * 0.8);
+
+      const timing = computeTimingForPair(r.inTime, r.outTime, rowVeh.code, t.deductLunch, t.nextDay);
       const extraTrucks = timing.hasTime ? timing.extraTrucks : Math.max(0, Number(t.extraTrucks) || 0);
       const waitHours = timing.hasTime ? timing.waitHours : Math.max(0, Number(t.waitHours) || 0);
       const overnightCount = timing.hasTime ? timing.overnightCount : Math.max(0, Number(t.overnightCount) || 0);
 
       const truckCountTotal = extraTrucks + cancelCount;
-      const truckFee = round3(truckCountTotal * truckUnit);
-      const waitFee = round3(waitHours * veh.waitRate);
-      const overnightFee = round3(overnightCount * overnightUnit);
+      const truckFee = round3(truckCountTotal * rowTruckUnit);
+      const waitFee = round3(waitHours * rowVeh.waitRate);
+      const overnightFee = round3(overnightCount * rowOvernightUnit);
       const waitAndOvernight = round3(waitFee + overnightFee);
       const totalFee = round3(truckFee + waitAndOvernight + shellFee + tendaFee + tollFee);
 
       const customOrAutoNote = idx === 0 && t.note && manualLocks.note ? t.note : buildAutoNote(t, { extraTrucks, waitHours, overnightCount });
       return {
+        veh: rowVeh,
+        baseVnd: rowBaseVnd,
+        truckUnit: rowTruckUnit,
+        overnightUnit: rowOvernightUnit,
         timing,
         extraTrucks,
         cancelCount,
@@ -588,55 +784,104 @@
         sjState = {
           title: typeof raw.title === "string" && raw.title ? raw.title : "BẢNG TỔNG HỢP PHÁT SINH",
           sheetName: typeof raw.sheetName === "string" ? raw.sheetName : "",
+          fileName: typeof raw.fileName === "string" ? raw.fileName : "",
           defaultFactory: raw.defaultFactory || "sunjune",
           vatOn: typeof raw.vatOn === "boolean" ? raw.vatOn : true,
           vatRate: raw.vatRate !== undefined && !isNaN(Number(raw.vatRate)) ? Number(raw.vatRate) : 8,
+          activeArchiveId: typeof raw.activeArchiveId === "string" ? raw.activeArchiveId : "",
           trips: sortTripsChronologically(Array.isArray(raw.trips) ? raw.trips : []),
         };
-        return;
-      }
-      // Chuyển nhẹ dữ liệu cũ nếu có từ bản v1
-      const legacy = JSON.parse(localStorage.getItem(LEGACY_KEY) || "null");
-      if (legacy && Array.isArray(legacy.trips) && legacy.trips.length) {
-        sjState.title = legacy.title || sjState.title;
-        sjState.vatOn = typeof legacy.vatOn === "boolean" ? legacy.vatOn : true;
-        sjState.vatRate = legacy.vatRate ?? 8;
-        sjState.trips = legacy.trips.map((old) => ({
-          id: old.id,
-          date: old.date || "",
-          bookingRefsText: (old.bookings || []).map((b) => b.ref).filter(Boolean).join(" "),
-          shipmentsText: (old.bookings || []).map((b) => b.shipment).filter(Boolean).join(" "),
-          bookingsText: (old.bookings || []).map((b) => b.booking).filter(Boolean).join(" "),
-          contsText: old.contNo || "",
-          truckCode: old.truckCode || "8T",
-          volumesText: (old.bookings || []).map((b) => b.volume).filter(Boolean).join(" "),
-          inTimesText: old.inTime || "",
-          outTimesText: old.outTime || "",
-          nextDay: !!old.nextDay,
-          deductLunch: old.deductLunch !== false,
-          factoryKey: old.factoryKey || "sunjune",
-          extraTrucks: Number(old.extraTrucks) || 0,
-          cancelCount: Number(old.cancelCount) || 0,
-          waitHours: Number(old.waitHours) || 0,
-          overnightCount: Number(old.overnightCount) || 0,
-          shellFrom: "",
-          shellTo: "",
-          shellDays: Number(old.shellDays) || 0,
-          tendaOn: !!old.tendaOn,
-          tollFee: Number(old.tollFee) || 0,
-          note: old.note || "",
-          misaInvoice: old.misaInvoice || "",
-          misaAmount: "",
-          lineMisa: [],
-        }));
+      } else {
+        // Chuyển nhẹ dữ liệu cũ nếu có từ bản v1
+        const legacy = JSON.parse(localStorage.getItem(LEGACY_KEY) || "null");
+        if (legacy && Array.isArray(legacy.trips) && legacy.trips.length) {
+          sjState.title = legacy.title || sjState.title;
+          sjState.vatOn = typeof legacy.vatOn === "boolean" ? legacy.vatOn : true;
+          sjState.vatRate = legacy.vatRate ?? 8;
+          sjState.trips = sortTripsChronologically(
+            legacy.trips.map((old) => ({
+              id: old.id,
+              date: old.date || "",
+              bookingRefsText: (old.bookings || []).map((b) => b.ref).filter(Boolean).join(" "),
+              shipmentsText: (old.bookings || []).map((b) => b.shipment).filter(Boolean).join(" "),
+              bookingsText: (old.bookings || []).map((b) => b.booking).filter(Boolean).join(" "),
+              contsText: old.contNo || "",
+              truckCode: old.truckCode || "8T",
+              volumesText: (old.bookings || []).map((b) => b.volume).filter(Boolean).join(" "),
+              inTimesText: old.inTime || "",
+              outTimesText: old.outTime || "",
+              nextDay: !!old.nextDay,
+              deductLunch: old.deductLunch !== false,
+              factoryKey: old.factoryKey || "sunjune",
+              extraTrucks: Number(old.extraTrucks) || 0,
+              cancelCount: Number(old.cancelCount) || 0,
+              waitHours: Number(old.waitHours) || 0,
+              overnightCount: Number(old.overnightCount) || 0,
+              shellFrom: "",
+              shellTo: "",
+              shellDays: Number(old.shellDays) || 0,
+              tendaOn: !!old.tendaOn,
+              tollFee: Number(old.tollFee) || 0,
+              note: old.note || "",
+              misaInvoice: old.misaInvoice || "",
+              misaAmount: "",
+              lineMisa: [],
+            }))
+          );
+        }
       }
     } catch {}
+    loadArchives();
   }
 
   function saveState() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(sjState));
     } catch {}
+  }
+
+  function loadArchives() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(ARCHIVE_KEY) || "[]");
+      sjArchives = Array.isArray(raw) ? raw : [];
+    } catch {
+      sjArchives = [];
+    }
+  }
+
+  function saveArchives() {
+    try {
+      localStorage.setItem(ARCHIVE_KEY, JSON.stringify(sjArchives.slice(0, 50)));
+    } catch {}
+  }
+
+  function pushUndoSnapshot(label) {
+    undoStack.push({
+      label: label || "thao tác gần nhất",
+      trips: JSON.parse(JSON.stringify(sjState.trips)),
+    });
+    if (undoStack.length > 20) undoStack.shift();
+  }
+
+  function undoLastAction() {
+    if (!undoStack.length) return false;
+    const snap = undoStack.pop();
+    sjState.trips = sortTripsChronologically(snap.trips || []);
+    saveState();
+    renderSunjune();
+    toast(`Đã hoàn tác: ${snap.label}`);
+    return true;
+  }
+
+  function getFactoryShortTag(factoryKey) {
+    const t = getTariff(factoryKey || sjState.defaultFactory);
+    if (!t || t.key === "sunjune") return "SUNJUNE";
+    const clean = String(t.local || t.desc || "SUNJUNE")
+      .replace(/\(.*?\)/g, "")
+      .replace(/^[\w\s]+-\s*/, "")
+      .trim()
+      .toUpperCase();
+    return clean || "SUNJUNE";
   }
 
   function autoSheetName(tripsList) {
@@ -655,6 +900,15 @@
     return `${dates[0]} - ${dates[dates.length - 1]}`;
   }
 
+  function autoExportFileName(tripsList) {
+    const range = autoSheetName(tripsList);
+    const tag = getFactoryShortTag(sjState.defaultFactory);
+    if (!tripsList || !tripsList.length || range === "Bang_Ke_Phat_Sinh") {
+      return `${safeFileName(sjState.title || "BANG_KE_PHAT_SINH")} ${tag}`.trim();
+    }
+    return safeFileName(`${range} ${tag}`);
+  }
+
   function safeSheetName(raw) {
     return String(raw || "")
       .replace(/[\\\/?*\[\]:]/g, "-")
@@ -668,6 +922,684 @@
       .replace(/[\\/:*?"<>|]/g, "-")
       .replace(/\s+/g, " ")
       .trim() || "BẢNG TỔNG HỢP PHÁT SINH";
+  }
+
+  function saveCurrentToArchive(options = {}) {
+    const { autoBackup = false, customName = "", forceNew = false } = options;
+    if (!sjState.trips.length) return null;
+    const sum = calcStatementSummary(sjState.trips);
+    const defaultName = autoExportFileName(sjState.trips);
+    const nowIso = new Date().toISOString();
+    const label = customName.trim() || (autoBackup ? `[Dự phòng] ${defaultName}` : defaultName);
+
+    const existingIdx =
+      !autoBackup && !forceNew && sjState.activeArchiveId
+        ? sjArchives.findIndex((a) => a.id === sjState.activeArchiveId && !a.autoBackup)
+        : -1;
+
+    const record = {
+      id: existingIdx >= 0 ? sjArchives[existingIdx].id : "arch_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+      name: label,
+      savedAt: nowIso,
+      autoBackup: !!autoBackup,
+      tripCount: sjState.trips.length,
+      bookingCount: sum.totalBookings,
+      grandTotal: sum.grandTotal,
+      state: JSON.parse(
+        JSON.stringify({
+          title: sjState.title,
+          sheetName: sjState.sheetName,
+          fileName: sjState.fileName,
+          defaultFactory: sjState.defaultFactory,
+          vatOn: sjState.vatOn,
+          vatRate: sjState.vatRate,
+          trips: sjState.trips,
+        })
+      ),
+    };
+
+    if (existingIdx >= 0) {
+      sjArchives.splice(existingIdx, 1);
+    }
+    sjArchives.unshift(record);
+    if (!autoBackup) sjState.activeArchiveId = record.id;
+    saveArchives();
+    saveState();
+    return record;
+  }
+
+  function openArchiveById(id) {
+    const found = sjArchives.find((a) => a.id === id);
+    if (!found || !found.state) return false;
+    if (sjState.trips.length && sjState.activeArchiveId !== found.id) {
+      saveCurrentToArchive({ autoBackup: true });
+    }
+    const st = found.state;
+    sjState = {
+      title: st.title || "BẢNG TỔNG HỢP PHÁT SINH",
+      sheetName: st.sheetName || "",
+      fileName: st.fileName || "",
+      defaultFactory: st.defaultFactory || "sunjune",
+      vatOn: typeof st.vatOn === "boolean" ? st.vatOn : true,
+      vatRate: st.vatRate !== undefined ? Number(st.vatRate) : 8,
+      activeArchiveId: found.autoBackup ? "" : found.id,
+      trips: sortTripsChronologically(JSON.parse(JSON.stringify(st.trips || []))),
+    };
+    saveState();
+    syncHeaderInputs();
+    renderSunjune();
+    renderArchiveDrawer();
+    toast(`Đã mở bảng kê "${found.name}" (${sjState.trips.length} chuyến).`);
+    return true;
+  }
+
+  function buildJsonBackupPayload(includeArchives = true) {
+    return {
+      app: "LigentiaWorkSpace-Sunjune",
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      current: JSON.parse(JSON.stringify(sjState)),
+      archives: includeArchives ? JSON.parse(JSON.stringify(sjArchives)) : [],
+    };
+  }
+
+  function restoreFromJsonPayload(payload, mode = "replace") {
+    if (!payload || typeof payload !== "object") throw new Error("File JSON không đúng định dạng sao lưu Ligentia.");
+    const incomingState = payload.current && Array.isArray(payload.current.trips)
+      ? payload.current
+      : Array.isArray(payload.trips)
+      ? payload
+      : null;
+    if (!incomingState) throw new Error("Không tìm thấy danh sách chuyến (trips) trong file sao lưu.");
+
+    if (sjState.trips.length) saveCurrentToArchive({ autoBackup: true });
+
+    if (mode === "merge") {
+      sjState.trips = sortTripsChronologically([...sjState.trips, ...incomingState.trips]);
+    } else {
+      sjState = {
+        title: incomingState.title || sjState.title,
+        sheetName: incomingState.sheetName || "",
+        fileName: incomingState.fileName || "",
+        defaultFactory: incomingState.defaultFactory || sjState.defaultFactory,
+        vatOn: typeof incomingState.vatOn === "boolean" ? incomingState.vatOn : true,
+        vatRate: incomingState.vatRate !== undefined ? Number(incomingState.vatRate) : 8,
+        activeArchiveId: "",
+        trips: sortTripsChronologically(JSON.parse(JSON.stringify(incomingState.trips || []))),
+      };
+    }
+
+    if (Array.isArray(payload.archives) && payload.archives.length) {
+      const existingIds = new Set(sjArchives.map((a) => a.id));
+      payload.archives.forEach((a) => {
+        if (a && a.id && !existingIds.has(a.id)) {
+          sjArchives.push(a);
+          existingIds.add(a.id);
+        }
+      });
+      saveArchives();
+    }
+    saveState();
+    return sjState.trips.length;
+  }
+
+  /* ---------- Nạp lại trực tiếp từ file Excel (.xlsx) đã xuất ---------- */
+  function excelCellTimeToStr(rawVal) {
+    if (rawVal === null || rawVal === undefined || rawVal === "") return "";
+    if (typeof rawVal === "number" && isFinite(rawVal)) {
+      const frac = rawVal >= 1 ? rawVal % 1 : rawVal;
+      const totalSecs = Math.round(frac * 86400);
+      const h = Math.floor(totalSecs / 3600) % 24;
+      const m = Math.floor((totalSecs % 3600) / 60);
+      const s = totalSecs % 60;
+      return s > 0
+        ? `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`
+        : `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+    }
+    const str = normalizeTimeStr(String(rawVal));
+    if (parseTimeToMins(str) !== null) {
+      const m = /^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$/.exec(str);
+      if (m) {
+        const s = +(m[3] || 0);
+        return s > 0
+          ? `${String(+m[1]).padStart(2, "0")}:${String(+m[2]).padStart(2, "0")}:${String(s).padStart(2, "0")}`
+          : `${String(+m[1]).padStart(2, "0")}:${String(+m[2]).padStart(2, "0")}`;
+      }
+    }
+    return "";
+  }
+
+  function parseShellNoteToIsoRange(noteStr, fallbackYear) {
+    const m = /ngày\s+([\d,\s]+)\/(\d{1,2})/i.exec(String(noteStr || ""));
+    if (!m) return { shellFrom: "", shellTo: "" };
+    const days = m[1].split(",").map((x) => parseInt(x.trim(), 10)).filter((n) => n >= 1 && n <= 31);
+    const mo = parseInt(m[2], 10);
+    if (!days.length || mo < 1 || mo > 12) return { shellFrom: "", shellTo: "" };
+    const yr = fallbackYear || new Date().getFullYear();
+    const pad = (n) => String(n).padStart(2, "0");
+    return {
+      shellFrom: `${yr}-${pad(mo)}-${pad(days[0])}`,
+      shellTo: `${yr}-${pad(mo)}-${pad(days[days.length - 1])}`,
+    };
+  }
+
+  function parseSunjuneXlsxArrayBuffer(arrayBuf) {
+    if (typeof XLSX === "undefined") {
+      throw new Error("Thư viện đọc Excel (SheetJS) chưa sẵn sàng.");
+    }
+    const wb = XLSX.read(arrayBuf, { type: "array" });
+    const firstSheetName = wb.SheetNames[0];
+    if (!firstSheetName) throw new Error("File Excel không có sheet nào.");
+    const ws = wb.Sheets[firstSheetName];
+    const grid = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: "" });
+    const merges = Array.isArray(ws["!merges"]) ? ws["!merges"] : [];
+
+    // Tìm hàng tiêu đề cột (Booking | Type of Truck | Volume)
+    let headerRowIdx = -1;
+    for (let r = 0; r < Math.min(grid.length, 15); r++) {
+      const row = grid[r].map((c) => norm(String(c || "")));
+      if (row.includes("booking") && row.some((c) => c.includes("truck") || c.includes("volume"))) {
+        headerRowIdx = r;
+        break;
+      }
+    }
+    if (headerRowIdx < 0) {
+      throw new Error("Không nhận diện được bảng kê Sunjune 18 cột trong file Excel này.");
+    }
+
+    const titleText = String(grid[0]?.[0] || "").trim() || "BẢNG TỔNG HỢP PHÁT SINH";
+    const tariff = getTariff(sjState.defaultFactory);
+    const truckMergeEndByStart = new Map();
+    merges.forEach((mg) => {
+      if (mg.s.c === 4 && mg.e.c === 4 && mg.e.r > mg.s.r) {
+        truckMergeEndByStart.set(mg.s.r, mg.e.r);
+      }
+    });
+
+    const trips = [];
+    let currentDate = "";
+    const curYear = new Date().getFullYear();
+
+    const isSummaryLine = (row) => {
+      const joined = row.map((x) => norm(String(x || ""))).join(" ");
+      return joined.includes("tong truoc thue") || joined.includes("subtotal") || joined.includes("thue suat") || joined.includes("tong sau thue");
+    };
+
+    const isBlankDataRow = (row) => {
+      for (let c = 0; c <= 17; c++) {
+        if (String(row[c] ?? "").trim() !== "") return false;
+      }
+      return true;
+    };
+
+    let r = headerRowIdx + 1;
+    while (r < grid.length) {
+      const row = grid[r] || [];
+      if (isSummaryLine(row)) break;
+      if (isBlankDataRow(row)) {
+        r++;
+        continue;
+      }
+
+      const col0 = String(row[0] ?? "").trim();
+      const col2 = String(row[2] ?? "").trim();
+      const col3 = String(row[3] ?? "").trim();
+      const col4 = String(row[4] ?? "").trim();
+      const col5 = String(row[5] ?? "").trim();
+
+      // Kiểm tra hàng Ngày (VD: 09.NOV ở cột A, các cột Booking/Cont/Truck/Volume trống)
+      const dInfo = parseDateInfo(col0);
+      if (dInfo && !col2 && !col3 && !col4 && !col5) {
+        currentDate = dInfo.label;
+        r++;
+        continue;
+      }
+
+      // Xác định phạm vi cụm dòng (từ merge cột E hoặc dòng tiếp nối trống Type of Truck + trống Cont)
+      let rEnd = truckMergeEndByStart.get(r) ?? r;
+      if (rEnd === r && col4 && !/^fcl$/i.test(col4)) {
+        while (rEnd + 1 < grid.length) {
+          const nxt = grid[rEnd + 1] || [];
+          if (isSummaryLine(nxt) || isBlankDataRow(nxt)) break;
+          const nA = String(nxt[0] ?? "").trim();
+          const nC = String(nxt[2] ?? "").trim();
+          const nD = String(nxt[3] ?? "").trim();
+          const nE = String(nxt[4] ?? "").trim();
+          const nF = String(nxt[5] ?? "").trim();
+          if (parseDateInfo(nA) && !nC && !nD && !nE && !nF) break;
+          if (!nE && !nD && (nC || nF)) {
+            rEnd++;
+          } else {
+            break;
+          }
+        }
+      }
+
+      const block = [];
+      for (let i = r; i <= rEnd; i++) block.push(grid[i] || []);
+
+      const refs = block.map((x) => String(x[0] ?? "").trim());
+      const ships = block.map((x) => String(x[1] ?? "").trim());
+      const bks = block.map((x) => String(x[2] ?? "").trim());
+      const conts = block.map((x) => String(x[3] ?? "").trim()).filter(Boolean);
+      const vols = block.map((x) => String(x[5] ?? "").trim());
+
+      const truckCode = resolveVehicleCode(col4, vols[0] || "", "8T");
+      const veh = getVehicle(truckCode);
+      const baseVnd = Number(tariff.vnd[veh.colIdx]) || 0;
+      const truckUnit = round3(baseVnd * FUEL_FACTOR);
+      const overnightUnit = round3(baseVnd * FUEL_FACTOR * 0.8);
+
+      const inStr = excelCellTimeToStr(block[0][6]);
+      const outStr = excelCellTimeToStr(block[0][7]);
+      const numAt = (colIdx) =>
+        block.reduce((acc, rowArr) => {
+          const raw = rowArr[colIdx];
+          if (typeof raw === "number" && isFinite(raw)) return acc + raw;
+          const parsed = parseFloat(String(raw || "").replace(/,/g, ""));
+          return acc + (!isNaN(parsed) ? parsed : 0);
+        }, 0);
+
+      const truckFeeVal = numAt(9);
+      const waitOvnVal = numAt(10);
+      const shellFeeVal = numAt(11);
+      const tendaFeeVal = numAt(12);
+      const tollFeeVal = numAt(13);
+      const noteText = block.map((x) => String(x[15] ?? "").trim()).find(Boolean) || "";
+      const misaInv = block.map((x) => String(x[16] ?? "").trim()).find(Boolean) || "";
+      const misaAmt = block.map((x) => String(x[17] ?? "").trim()).find(Boolean) || "";
+
+      // Tái tạo số lượng phí từ số tiền & NOTE
+      let cancelCount = 0;
+      let extraTrucks = 0;
+      if (truckFeeVal > 0 && truckUnit > 0) {
+        const totalTrucks = Math.max(1, Math.round(truckFeeVal / truckUnit));
+        const cancelMatch = /(\d+)?\s*cancel/i.exec(noteText);
+        if (cancelMatch) {
+          cancelCount = Math.min(totalTrucks, cancelMatch[1] ? parseInt(cancelMatch[1], 10) : 1);
+          extraTrucks = Math.max(0, totalTrucks - cancelCount);
+        } else {
+          extraTrucks = totalTrucks;
+        }
+      }
+
+      let overnightCount = 0;
+      let waitHours = 0;
+      if (waitOvnVal > 0) {
+        const ovnMatch = /(\d+)?\s*(?:over\s*night|lưu\s*ca)/i.exec(noteText);
+        if (ovnMatch && overnightUnit > 0) {
+          overnightCount = ovnMatch[1] ? parseInt(ovnMatch[1], 10) : Math.max(1, Math.floor((waitOvnVal + 1) / overnightUnit));
+        } else if (overnightUnit > 0 && waitOvnVal >= overnightUnit - 1 && Math.abs(waitOvnVal - Math.round(waitOvnVal / overnightUnit) * overnightUnit) < 2) {
+          overnightCount = Math.round(waitOvnVal / overnightUnit);
+        }
+        const remWait = Math.max(0, waitOvnVal - overnightCount * overnightUnit);
+        if (remWait > 1 && veh.waitRate > 0) {
+          waitHours = Math.round((remWait / veh.waitRate) * 2) / 2;
+        }
+      }
+
+      const shellDays = shellFeeVal > 0 ? Math.round(shellFeeVal / SHELL_FEE_PER_DAY) : 0;
+      const shellIso = shellDays > 0 ? parseShellNoteToIsoRange(noteText, curYear) : { shellFrom: "", shellTo: "" };
+
+      const joinCol = (arr) => (arr.some(Boolean) ? arr.join(" ") : "");
+      const importedTrip = {
+        id: "sj_imp_" + Date.now() + "_" + trips.length + "_" + Math.random().toString(36).slice(2, 5),
+        date: currentDate || formatShortDate(todayIso()),
+        bookingRefsText: joinCol(refs),
+        shipmentsText: joinCol(ships),
+        bookingsText: joinCol(bks),
+        contsText: conts.length ? conts[0] : "",
+        truckCode,
+        volumesText: joinCol(vols),
+        inTimesText: inStr,
+        outTimesText: outStr,
+        nextDay: false,
+        deductLunch: true,
+        factoryKey: sjState.defaultFactory || "sunjune",
+        extraTrucks,
+        cancelCount,
+        waitHours,
+        overnightCount,
+        shellFrom: shellIso.shellFrom,
+        shellTo: shellIso.shellTo,
+        shellDays,
+        tendaOn: tendaFeeVal > 0,
+        tollFee: Math.round(tollFeeVal),
+        note: noteText,
+        misaInvoice: misaInv,
+        misaAmount: misaAmt,
+        lineMisa: [],
+      };
+      if (block.length > 1) {
+        importedTrip.explicitRows = block.map((_, idx) => ({
+          ref: refs[idx] || "",
+          shipment: ships[idx] || "",
+          booking: bks[idx] || "",
+          contNo: conts[0] || "",
+          volume: vols[idx] || "",
+        }));
+      }
+      trips.push(importedTrip);
+
+      r = rEnd + 1;
+    }
+
+    return {
+      title: titleText,
+      sheetName: firstSheetName,
+      trips: sortTripsChronologically(trips),
+    };
+  }
+
+  /* ---------- Chế độ Nhập nhanh hàng loạt (Dán từ Excel nhiều dòng, nhiều loại xe FCL & LCL) ---------- */
+  function isLikelyContNo(str) {
+    return /^[A-Z]{4}\d{6,7}$/i.test(String(str || "").trim());
+  }
+
+  function parseBatchPasteText(rawText, defaultDate, opts = {}) {
+    const defaultTenda = opts.defaultTenda !== false;
+    const autoCombine = opts.autoCombineEmptyTruck !== false;
+    const lines = String(rawText || "").split(/\r?\n/);
+    const parsedRows = [];
+    let currentDate = normalizeDateLabel(defaultDate) || formatShortDate(todayIso());
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (!line.trim()) continue;
+      const cols = line.split("\t").map((c) => c.trim());
+
+      // Bỏ qua hàng tiêu đề copy từ Excel
+      const joinedNorm = cols.map(norm).join(" ");
+      if (joinedNorm.includes("booking ref") || (joinedNorm.includes("type of truck") && joinedNorm.includes("volume"))) {
+        continue;
+      }
+
+      // Kiểm tra dòng Ngày độc lập (VD: 12.NOV)
+      const nonEmptyCols = cols.filter(Boolean);
+      if (nonEmptyCols.length === 1 && parseDateInfo(nonEmptyCols[0])) {
+        currentDate = parseDateInfo(nonEmptyCols[0]).label;
+        continue;
+      }
+
+      let dateVal = currentDate;
+      let c = cols.slice();
+
+      // Nếu cột 0 là Ngày (VD: 12.NOV hoặc 12/11) và còn nhiều cột phía sau
+      if (c.length >= 2 && parseDateInfo(c[0]) && !/^[A-Z]{2}\d+/i.test(c[0])) {
+        dateVal = parseDateInfo(c[0]).label;
+        currentDate = dateVal;
+        c = c.slice(1);
+      }
+
+      let ref = "";
+      let shipment = "";
+      let booking = "";
+      let contNo = "";
+      let truckRaw = "";
+      let volume = "";
+      let inTime = "";
+      let outTime = "";
+      let tollFee = 0;
+      let note = "";
+
+      if (c.length >= 6) {
+        // Bố cục chuẩn 6–18 cột: Booking Ref | Shipment | Booking | Cont No. | Type of Truck | Volume | In | Out
+        ref = c[0] || "";
+        shipment = c[1] || "";
+        booking = c[2] || "";
+        contNo = c[3] || "";
+        truckRaw = c[4] || "";
+        volume = c[5] || "";
+        inTime = c[6] || "";
+        outTime = c[7] || "";
+        // Nếu người dùng dán từ file bảng kê đầy đủ có thêm cột Cao tốc (col 13) / NOTE (col 15)
+        if (c.length >= 14) {
+          const maybeToll = parseFloat(String(c[13] || "").replace(/,/g, ""));
+          if (!isNaN(maybeToll) && maybeToll > 0) tollFee = Math.round(maybeToll);
+        }
+        if (c.length >= 16 && c[15]) note = c[15];
+      } else {
+        // Tự phân loại thông minh khi dán ít hơn 6 cột (VD: Booking | Cont | Truck | Vol | In | Out)
+        const leftoverIds = [];
+        const times = [];
+        c.forEach((tok) => {
+          if (!tok) return;
+          const tNorm = normalizeTimeStr(tok);
+          if (parseTimeToMins(tNorm) !== null) {
+            times.push(tNorm);
+          } else if (isLikelyContNo(tok) && !contNo) {
+            contNo = tok.toUpperCase();
+          } else if (isKnownVehicleToken(tok) && !truckRaw) {
+            truckRaw = tok;
+          } else if (detectFclCodeFromToken(tok) && !volume) {
+            volume = tok.toUpperCase();
+          } else if (/^\d+(?:[.,]\d+)?$/.test(tok) && !volume) {
+            volume = tok.replace(",", ".");
+          } else {
+            leftoverIds.push(tok);
+          }
+        });
+        inTime = times[0] || "";
+        outTime = times[1] || "";
+        if (leftoverIds.length === 1) {
+          booking = leftoverIds[0];
+        } else if (leftoverIds.length === 2) {
+          if (/^SE\d/i.test(leftoverIds[0])) {
+            ref = leftoverIds[0];
+            booking = leftoverIds[1];
+          } else {
+            booking = leftoverIds[0];
+            shipment = leftoverIds[1];
+          }
+        } else if (leftoverIds.length >= 3) {
+          ref = leftoverIds[0];
+          shipment = leftoverIds[1];
+          booking = leftoverIds[2];
+        }
+      }
+
+      // Xác định tự gộp Combine với dòng ngay trên nếu dòng này để trống Type of Truck & trống Cont
+      const prevRow = parsedRows[parsedRows.length - 1];
+      const hasExplicitTruck = !!truckRaw || !!detectFclCodeFromToken(volume);
+      const shouldCombine =
+        autoCombine &&
+        !!prevRow &&
+        !hasExplicitTruck &&
+        !contNo &&
+        !inTime &&
+        !outTime &&
+        !getVehicle(prevRow.truckCode).isFcl &&
+        prevRow.date === dateVal;
+
+      const resolvedCode = shouldCombine
+        ? prevRow.truckCode
+        : resolveVehicleCode(truckRaw, volume, contNo ? "FCL-40HC" : "8T");
+      const veh = getVehicle(resolvedCode);
+      const finalVol = volume || (veh.isFcl ? veh.defaultVol : "");
+
+      parsedRows.push({
+        id: "br_" + Date.now() + "_" + parsedRows.length + "_" + Math.random().toString(36).slice(2, 5),
+        date: dateVal,
+        ref,
+        shipment,
+        booking,
+        contNo,
+        truckCode: resolvedCode,
+        truckInputRaw: truckRaw,
+        volume: finalVol,
+        inTime: normalizeTimeStr(inTime),
+        outTime: normalizeTimeStr(outTime),
+        combineWithPrev: shouldCombine,
+        tendaOn: defaultTenda,
+        tollFee,
+        note,
+      });
+    }
+
+    return parsedRows;
+  }
+
+  function collectExistingIdentifiers(tripsList) {
+    const bkSet = new Set();
+    const contSet = new Set();
+    (tripsList || []).forEach((t) => {
+      const exp = expandDraftRows(t);
+      exp.rows.forEach((r) => {
+        if (r.booking) bkSet.add(r.booking.toUpperCase());
+        if (r.contNo) contSet.add(r.contNo.toUpperCase());
+      });
+    });
+    return { bkSet, contSet };
+  }
+
+  function batchRowsToTrips(rows, opts = {}) {
+    const deductLunch = opts.deductLunch !== false;
+    const factoryKey = sjState.defaultFactory || "sunjune";
+    const groups = [];
+
+    (rows || []).forEach((r) => {
+      if (r.combineWithPrev && groups.length > 0 && groups[groups.length - 1][0].date === r.date) {
+        groups[groups.length - 1].push(r);
+      } else {
+        groups.push([r]);
+      }
+    });
+
+    return groups.map((grp, gIdx) => {
+      const first = grp[0];
+      const isCombine = grp.length > 1;
+      const veh = getVehicle(first.truckCode);
+      const timing = computeTimingForPair(first.inTime, first.outTime, veh.code, deductLunch, false);
+      const tendaOn = grp.some((x) => x.tendaOn);
+      const tollFee = grp.reduce((s, x) => s + (Math.max(0, Number(x.tollFee) || 0)), 0);
+
+      const tripObj = {
+        id: "sj_b_" + Date.now() + "_" + gIdx + "_" + Math.random().toString(36).slice(2, 5),
+        date: normalizeDateLabel(first.date),
+        bookingRefsText: isCombine ? grp.map((x) => x.ref || "").join(" ").trim() : first.ref || "",
+        shipmentsText: isCombine ? grp.map((x) => x.shipment || "").join(" ").trim() : first.shipment || "",
+        bookingsText: isCombine ? grp.map((x) => x.booking || "").join(" ").trim() : first.booking || "",
+        contsText: first.contNo || "",
+        truckCode: veh.code,
+        volumesText: isCombine ? grp.map((x) => x.volume || "").join(" ").trim() : first.volume || "",
+        inTimesText: first.inTime || "",
+        outTimesText: first.outTime || "",
+        nextDay: false,
+        deductLunch,
+        factoryKey,
+        extraTrucks: timing.hasTime ? timing.extraTrucks : 0,
+        cancelCount: 0,
+        waitHours: timing.hasTime ? timing.waitHours : 0,
+        overnightCount: timing.hasTime ? timing.overnightCount : 0,
+        shellFrom: "",
+        shellTo: "",
+        shellDays: 0,
+        tendaOn,
+        tollFee,
+        note: "",
+        misaInvoice: "",
+        misaAmount: "",
+        lineMisa: [],
+      };
+      // Lưu đúng mảng căn chỉnh theo từng dòng khi combine có dòng trống Ref/Shipment
+      if (isCombine) {
+        const hasPartialRefs = grp.some((x) => x.ref) && grp.some((x) => !x.ref);
+        const hasPartialShips = grp.some((x) => x.shipment) && grp.some((x) => !x.shipment);
+        if (hasPartialRefs || hasPartialShips) {
+          tripObj.explicitRows = grp.map((x) => ({
+            ref: x.ref || "",
+            shipment: x.shipment || "",
+            booking: x.booking || "",
+            contNo: x.contNo || first.contNo || "",
+            volume: x.volume || "",
+          }));
+        }
+      }
+      tripObj.note = first.note || buildAutoNote(tripObj);
+      return tripObj;
+    });
+  }
+
+  function validateBatchRows(rows, existingTrips) {
+    const { bkSet, contSet } = collectExistingIdentifiers(existingTrips);
+    const seenBatchKeys = new Set();
+    const errors = [];
+    const warnings = [];
+    const rowFlags = rows.map((r, idx) => {
+      const flags = { error: "", warn: "" };
+      const hasId = !!(r.booking || r.ref || r.shipment || r.contNo);
+      if (!hasId) {
+        flags.error = "Thiếu mã Booking / Ref / Cont";
+        errors.push(`Dòng ${idx + 1}: ${flags.error}`);
+      } else if (!parseDateInfo(r.date)) {
+        flags.error = "Ngày không hợp lệ";
+        errors.push(`Dòng ${idx + 1}: ${flags.error} ("${r.date}")`);
+      } else if ((r.inTime && parseTimeToMins(r.inTime) === null) || (r.outTime && parseTimeToMins(r.outTime) === null)) {
+        flags.error = "Sai định dạng giờ In/Out";
+        errors.push(`Dòng ${idx + 1}: ${flags.error}`);
+      }
+
+      if (!flags.error) {
+        const bkUp = (r.booking || "").toUpperCase();
+        const ctUp = (r.contNo || "").toUpperCase();
+        const dupKey = ctUp ? `C:${ctUp}` : bkUp ? `B:${bkUp}` : "";
+        if (ctUp && contSet.has(ctUp)) {
+          flags.warn = `Trùng Cont ${ctUp} đã có trong bảng kê`;
+          warnings.push(`Dòng ${idx + 1}: ${flags.warn}`);
+        } else if (bkUp && !ctUp && bkSet.has(bkUp)) {
+          flags.warn = `Trùng Booking ${bkUp} đã có trong bảng kê`;
+          warnings.push(`Dòng ${idx + 1}: ${flags.warn}`);
+        } else if (dupKey && seenBatchKeys.has(dupKey)) {
+          flags.warn = `Trùng lặp ngay trong danh sách đang dán`;
+          warnings.push(`Dòng ${idx + 1}: ${flags.warn}`);
+        }
+        if (dupKey) seenBatchKeys.add(dupKey);
+      }
+      return flags;
+    });
+
+    const previewTrips = batchRowsToTrips(
+      rows.filter((_, idx) => !rowFlags[idx].error),
+      { deductLunch: batchState.deductLunch }
+    );
+    const sum = calcStatementSummary(previewTrips);
+    return { rowFlags, errors, warnings, tripCount: previewTrips.length, previewTotal: sum.subtotal };
+  }
+
+  function auditStatementTrips(tripsList) {
+    const warnings = [];
+    const seenConts = new Map();
+    const seenLclBks = new Map();
+    let missingDateCount = 0;
+    let zeroFeeCount = 0;
+
+    (tripsList || []).forEach((t) => {
+      const dLabel = normalizeDateLabel(t.date);
+      if (!parseDateInfo(t.date)) missingDateCount++;
+      const det = calcTripDetails(t);
+      if (det.tripTotal === 0) zeroFeeCount++;
+      det.expanded.rows.forEach((r) => {
+        if (r.contNo) {
+          const k = r.contNo.toUpperCase();
+          if (seenConts.has(k)) {
+            warnings.push(`Trùng Cont ${k} (${seenConts.get(k)} & ${dLabel || "?"})`);
+          } else {
+            seenConts.set(k, dLabel || "?");
+          }
+        } else if (r.booking) {
+          const k = r.booking.toUpperCase();
+          if (seenLclBks.has(k)) {
+            warnings.push(`Trùng Booking ${k} (${seenLclBks.get(k)} & ${dLabel || "?"})`);
+          } else {
+            seenLclBks.set(k, dLabel || "?");
+          }
+        }
+      });
+    });
+
+    if (missingDateCount > 0) warnings.unshift(`${missingDateCount} chuyến chưa có ngày hợp lệ`);
+    if (zeroFeeCount > 0) warnings.push(`${zeroFeeCount} chuyến có Tổng trả = 0 đ (cần rà lại)`);
+    return { warnings, ok: warnings.length === 0 };
   }
 
   /* ---------- HTML Preview & Print Sheet (Đúng 18 cột & Dòng Date ngang theo thứ tự ngày) ---------- */
@@ -698,7 +1630,8 @@
     } else {
       bodyHtml = groups
         .map((grp) => {
-          const dateRow = `<tr class="sj-date-row"><td colspan="${totalCols}">${esc(grp.dateLabel)}</td></tr>`;
+          // Hàng Ngày: chữ ngày nằm gọn ở cột A, tô xanh #EBF1DE trải hết hàng (khớp mẫu 09.NOV - 23.NOV)
+          const dateRow = `<tr class="sj-date-row"><td class="c sj-date-cell">${esc(grp.dateLabel)}</td><td colspan="${totalCols - 1}" class="sj-date-fill"></td></tr>`;
           const tripRows = grp.items
             .map(({ trip, detail }) => {
               const { expanded, veh, lineCalcs } = detail;
@@ -708,6 +1641,7 @@
 
               return rows
                 .map((r, idx) => {
+                  const rowVeh = r.veh || veh;
                   const lc = expanded.splitCosts ? lineCalcs[idx] : lineCalcs[0];
                   const showFeeCells = expanded.splitCosts || idx === expanded.costRowIdx;
                   const showMetaCells = expanded.splitCosts || idx === 0;
@@ -724,12 +1658,12 @@
                     cells.push(`<td${contSpan} class="c">${esc(r.contNo)}</td>`);
                   }
                   if (expanded.splitCosts || idx === 0) {
-                    cells.push(`<td${truckSpan} class="c"><b>${esc(veh.truckCell)}</b></td>`);
+                    cells.push(`<td${truckSpan} class="c"><b>${esc(rowVeh.truckCell)}</b></td>`);
                   }
                   cells.push(`<td class="c">${r.isMaxVol ? `<b>${esc(r.volume)}</b>` : esc(r.volume)}</td>`);
 
                   if (!expanded.mergeTime || idx === 0) {
-                    const rowTiming = computeTimingForPair(r.inTime, r.outTime, trip.truckCode, trip.deductLunch, trip.nextDay);
+                    const rowTiming = computeTimingForPair(r.inTime, r.outTime, rowVeh.code, trip.deductLunch, trip.nextDay);
                     cells.push(`<td${timeSpan} class="c">${esc(r.inTime ? fmtTimeStr(r.inTime) : "")}</td>`);
                     cells.push(`<td${timeSpan} class="c">${esc(r.outTime ? fmtTimeStr(r.outTime) : "")}</td>`);
                     cells.push(`<td${timeSpan} class="c">${esc(rowTiming.loadingTime || "")}</td>`);
@@ -769,13 +1703,25 @@
                   }
 
                   if (!forPrint && idx === 0) {
+                    const isMovingDate = inlineDateEditTripId === trip.id;
                     cells.push(
                       `<td${span} class="c sj-op-col">
-                        <div class="sj-row-ops">
-                          <button type="button" class="sj-op-btn" data-sj-edit="${esc(trip.id)}">Sửa</button>
-                          <button type="button" class="sj-op-btn" data-sj-dup="${esc(trip.id)}">Nhân</button>
-                          <button type="button" class="sj-op-btn del" data-sj-del="${esc(trip.id)}">Xoá</button>
-                        </div>
+                        ${
+                          isMovingDate
+                            ? `<div class="sj-inline-date-pop">
+                                <input type="text" class="sj-inline-date-inp" data-sj-date-inp="${esc(trip.id)}" value="${esc(normalizeDateLabel(trip.date))}" placeholder="VD: 13.NOV">
+                                <div class="sj-inline-date-acts">
+                                  <button type="button" class="sj-op-btn ok" data-sj-date-save="${esc(trip.id)}">Lưu</button>
+                                  <button type="button" class="sj-op-btn" data-sj-date-cancel="1">Huỷ</button>
+                                </div>
+                              </div>`
+                            : `<div class="sj-row-ops">
+                                <button type="button" class="sj-op-btn" data-sj-edit="${esc(trip.id)}">Sửa</button>
+                                <button type="button" class="sj-op-btn" data-sj-move-date="${esc(trip.id)}" title="Đổi nhanh ngày của chuyến này">Đổi ngày</button>
+                                <button type="button" class="sj-op-btn" data-sj-dup="${esc(trip.id)}">Nhân</button>
+                                <button type="button" class="sj-op-btn del" data-sj-del="${esc(trip.id)}">Xoá</button>
+                              </div>`
+                        }
                       </td>`
                     );
                   }
@@ -965,15 +1911,19 @@
     const totalFormulaRefs = [];
 
     groups.forEach((grp) => {
-      // Dòng Ngày nằm ngang (#EBF1DE, căn giữa)
+      // Dòng Ngày: KHÔNG merge A:R — đặt chữ ngày căn giữa ở cột A, toàn hàng A..R tô nền #EBF1DE (chuẩn mẫu 09.NOV - 23.NOV)
       const dRow = ws.addRow([grp.dateLabel]);
       dRow.height = BASE_ROW_PT;
-      ws.mergeCells(dRow.number, 1, dRow.number, 18);
       dRow.getCell(1).font = ft(11, true);
       dRow.getCell(1).alignment = { horizontal: "center", vertical: "middle" };
       for (let c = 1; c <= 18; c++) {
-        dRow.getCell(c).fill = fill("FFEBF1DE");
-        dRow.getCell(c).border = bd;
+        const dc = dRow.getCell(c);
+        dc.fill = fill("FFEBF1DE");
+        dc.border = bd;
+        if (c > 1) {
+          dc.font = ft(11, false);
+          dc.alignment = { vertical: "middle" };
+        }
       }
 
       grp.items.forEach(({ trip, detail }) => {
@@ -1008,11 +1958,16 @@
             return cell;
           };
 
+          const rowVeh = r.veh || veh;
+          const lc = expanded.splitCosts ? lineCalcs[idx] : lineCalcs[0];
+          const rowBaseVnd = lc.baseVnd !== undefined ? lc.baseVnd : baseVnd;
+          const rowWaitRate = lc.veh ? lc.veh.waitRate : rowVeh.waitRate;
+
           setC(1, r.ref || "");
           setC(2, r.shipment || "");
           setC(3, r.booking || "");
           setC(4, !expanded.mergeCont || idx === 0 ? r.contNo || "" : "");
-          setC(5, !expanded.splitCosts && idx > 0 ? "" : veh.truckCell, "center", true);
+          setC(5, !expanded.splitCosts && idx > 0 ? "" : rowVeh.truckCell, "center", true);
 
           // Volume (nếu là số hợp lệ giữ kiểu số; lớn nhất in đậm!)
           const volTrim = String(r.volume || "").trim();
@@ -1026,7 +1981,7 @@
           setC(7, inFrac !== null ? inFrac : (showTime ? r.inTime || "" : ""), "center", false, inFrac !== null ? "hh:mm:ss" : null);
           setC(8, outFrac !== null ? outFrac : (showTime ? r.outTime || "" : ""), "center", false, outFrac !== null ? "hh:mm:ss" : null);
 
-          const rowTiming = showTime ? computeTimingForPair(r.inTime, r.outTime, trip.truckCode, trip.deductLunch, trip.nextDay) : null;
+          const rowTiming = showTime ? computeTimingForPair(r.inTime, r.outTime, rowVeh.code, trip.deductLunch, trip.nextDay) : null;
           if (showTime && inFrac !== null && outFrac !== null && rowTiming?.hasTime) {
             const ltFormula = trip.nextDay && outFrac >= inFrac
               ? `H${rn}+1-G${rn}`
@@ -1038,17 +1993,16 @@
 
           // 6 cột tiền (cột 10..15): KHÔNG BAO GIỜ merge; combine thì chỉ điền ở dòng Volume lớn nhất
           const showFeeCells = expanded.splitCosts || idx === expanded.costRowIdx;
-          const lc = expanded.splitCosts ? lineCalcs[idx] : lineCalcs[0];
           if (showFeeCells) {
             if (lc.truckCountTotal > 0) {
-              setC(10, { formula: `ROUND(${baseVnd}*${FUEL_FACTOR}*${lc.truckCountTotal},3)`, result: lc.truckFee }, "right", false, xlsxFmt(lc.truckFee));
+              setC(10, { formula: `ROUND(${rowBaseVnd}*${FUEL_FACTOR}*${lc.truckCountTotal},3)`, result: lc.truckFee }, "right", false, xlsxFmt(lc.truckFee));
             } else {
               setC(10, null);
             }
 
             const waitParts = [];
-            if (lc.waitHours > 0) waitParts.push(`${lc.waitHours}*${veh.waitRate}`);
-            if (lc.overnightCount > 0) waitParts.push(`${lc.overnightCount}*${baseVnd}*${FUEL_FACTOR}*0.8`);
+            if (lc.waitHours > 0) waitParts.push(`${lc.waitHours}*${rowWaitRate}`);
+            if (lc.overnightCount > 0) waitParts.push(`${lc.overnightCount}*${rowBaseVnd}*${FUEL_FACTOR}*0.8`);
             if (waitParts.length) {
               setC(11, { formula: `ROUND(${waitParts.join("+")},3)`, result: lc.waitAndOvernight }, "right", false, xlsxFmt(lc.waitAndOvernight));
             } else {
@@ -1153,19 +2107,34 @@
     return wb.xlsx.writeBuffer();
   }
 
-  /* ---------- Giao diện 2 khối gọn gàng ---------- */
+  /* ---------- Giao diện tối ưu: Thanh Ngày nổi bật, 2 chế độ nhập, Kho lưu trữ & Kiểm soát đầu ra ---------- */
+  function buildVehicleOptionsHtml(selectedCode = "") {
+    return `
+      <optgroup label="Hàng lẻ (LCL · Free 2h)">
+        ${VEHICLE_OPTIONS.filter((v) => !v.isFcl)
+          .map((v) => `<option value="${esc(v.code)}" ${v.code === selectedCode ? "selected" : ""}>${esc(v.label)}</option>`)
+          .join("")}
+      </optgroup>
+      <optgroup label="Hàng nguyên Cont (FCL · Free 4h · 200k/h)">
+        ${VEHICLE_OPTIONS.filter((v) => v.isFcl)
+          .map((v) => `<option value="${esc(v.code)}" ${v.code === selectedCode ? "selected" : ""}>${esc(v.label)}</option>`)
+          .join("")}
+      </optgroup>
+    `;
+  }
+
   function renderWorkspaceShell() {
     const root = $("#vSunjune");
     if (!root) return;
 
     root.innerHTML = `
       <div class="sj-shell">
-        <!-- Thanh trên gọn -->
+        <!-- Thanh trên: Tiêu đề, Sheet, VAT, Kho lưu & Tariff -->
         <div class="sj-top-card">
           <div class="sj-top-bar">
             <div class="sj-title-group">
-              <input id="sjTitle" class="sj-title-input" type="text" value="${esc(sjState.title)}" placeholder="VD: BẢNG TỔNG HỢP PHÁT SINH TỪ 03.10 - 15.10.26" aria-label="Tiêu đề bảng kê & tên file">
-              <input id="sjSheetName" class="sj-sheet-input" type="text" value="${esc(sjState.sheetName)}" placeholder="Sheet: ${esc(autoSheetName(sjState.trips))}" aria-label="Tên sheet Excel" title="Tên sheet trong file Excel (để trống sẽ tự lấy theo ngày đầu – cuối)">
+              <input id="sjTitle" class="sj-title-input" type="text" value="${esc(sjState.title)}" placeholder="VD: BẢNG TỔNG HỢP PHÁT SINH" aria-label="Tiêu đề trong bảng kê">
+              <input id="sjSheetName" class="sj-sheet-input" type="text" value="${esc(sjState.sheetName)}" placeholder="Sheet: ${esc(autoSheetName(sjState.trips))}" aria-label="Tên sheet Excel" title="Tên sheet trong file Excel (để trống tự lấy ngày đầu – cuối)">
               <div class="sj-vat-inline">
                 <label class="check-inline">
                   <input id="sjVatOn" type="checkbox" ${sjState.vatOn ? "checked" : ""}>
@@ -1176,16 +2145,21 @@
               </div>
             </div>
             <div class="sj-top-btns">
+              <button type="button" class="btn btn-sm sj-btn-save-arch" id="sjSaveArchiveBtn" title="Lưu bảng kê hiện tại vào kho nhiều kỳ">Lưu bảng kê</button>
+              <button type="button" class="btn btn-sm btn-ghost" id="sjToggleArchiveBtn">Bảng kê đã lưu (${sjArchives.length})</button>
               <button type="button" class="btn btn-sm btn-ghost" id="sjToggleTariff">Bảng giá Tariff</button>
               <button type="button" class="btn btn-sm btn-ghost" id="sjLoadSample">Nạp ví dụ mẫu</button>
               <button type="button" class="btn btn-sm btn-ghost" id="sjClearAll">Xoá bảng kê</button>
+              <input id="sjJsonImportFile" type="file" accept=".json,application/json" hidden>
+              <input id="sjXlsxImportFile" type="file" accept=".xlsx,.xls" hidden>
             </div>
           </div>
+          <div id="sjArchiveDrawer" class="sj-archive-drawer" hidden></div>
           <div id="sjTariffDrawer" class="sj-tariff-drawer" hidden></div>
           <div id="sjKpis" class="sj-kpis"></div>
         </div>
 
-        <!-- Khối 1: Thêm chuyến phát sinh -->
+        <!-- Khối 1: Thanh Ngày đang làm việc + Chuyển đổi 2 chế độ nhập -->
         <div class="sj-editor-card">
           <div class="sj-editor-head">
             <div class="sj-editor-title">
@@ -1193,74 +2167,120 @@
               <span id="sjModeBadge" class="sj-pill">Mới</span>
               <span id="sjDetectHint" class="sj-detect-hint"></span>
             </div>
-            <button type="button" class="btn btn-sm btn-ghost" id="sjResetForm">Làm mới form</button>
+            <div class="sj-head-right">
+              <div class="sj-mode-switch" role="tablist" aria-label="Chế độ nhập liệu">
+                <button type="button" class="sj-mode-btn on" data-sj-mode="form">Nhập 1 chuyến / Combine</button>
+                <button type="button" class="sj-mode-btn" data-sj-mode="batch">Nhập hàng loạt (Dán Excel)</button>
+              </div>
+              <button type="button" class="btn btn-sm btn-ghost" id="sjResetForm">Làm mới form</button>
+            </div>
           </div>
 
-          <div class="sj-form-grid-v2">
-            <label class="sj-field">
-              <span>Ngày</span>
-              <input id="sjDate" type="text" placeholder="VD: 23.OCT hoặc 23/10">
-            </label>
-            <label class="sj-field">
-              <span>Booking Ref</span>
-              <textarea id="sjBookingRefs" rows="1" class="sj-multi" placeholder="VD: SE1809260288"></textarea>
-            </label>
-            <label class="sj-field">
-              <span>Shipment</span>
-              <textarea id="sjShipments" rows="1" class="sj-multi" placeholder="VD: S02315494"></textarea>
-            </label>
-            <label class="sj-field">
-              <span>Số Booking</span>
-              <textarea id="sjBookings" rows="1" class="sj-multi" placeholder="VD: WAL076N05527HN0 WAL076N05528HN0"></textarea>
-            </label>
-
-            <label class="sj-field">
-              <span>Số Cont</span>
-              <textarea id="sjConts" rows="1" class="sj-multi" placeholder="VD: FSCU5960847"></textarea>
-            </label>
-            <label class="sj-field">
-              <span>Type of Truck</span>
-              <select id="sjTruckCode">
-                <optgroup label="Hàng lẻ (LCL · Free 2h)">
-                  ${VEHICLE_OPTIONS.filter((v) => !v.isFcl)
-                    .map((v) => `<option value="${esc(v.code)}">${esc(v.label)}</option>`)
-                    .join("")}
-                </optgroup>
-                <optgroup label="Hàng nguyên Cont (FCL · Free 4h · 200k/h)">
-                  ${VEHICLE_OPTIONS.filter((v) => v.isFcl)
-                    .map((v) => `<option value="${esc(v.code)}">${esc(v.label)}</option>`)
-                    .join("")}
-                </optgroup>
-              </select>
-            </label>
-            <label class="sj-field">
-              <span>Volume</span>
-              <textarea id="sjVolumes" rows="1" class="sj-multi" placeholder="VD: 5.571 4.414 3.664 (hoặc 40HC)"></textarea>
-            </label>
-            <label class="sj-field">
-              <span>Giờ vào (In)</span>
-              <input id="sjInTimes" type="text" placeholder="VD: 08:19">
-            </label>
-
-            <label class="sj-field">
-              <span>Giờ ra (Out)</span>
-              <input id="sjOutTimes" type="text" placeholder="VD: 16:40">
-            </label>
-            <div class="sj-check-row sj-span-3">
-              <label class="check-inline">
-                <input id="sjNextDay" type="checkbox">
-                <span>Ra ngày hôm sau</span>
-              </label>
-              <label class="check-inline">
-                <input id="sjDeductLunch" type="checkbox" checked>
-                <span>Trừ nghỉ trưa (12h–13h)</span>
-              </label>
+          <!-- Thanh Ngày nổi bật chống nhập nhầm ngày -->
+          <div class="sj-date-bar">
+            <div class="sj-date-bar-main">
+              <span class="sj-date-bar-lbl">Ngày đang nhập:</span>
+              <div class="sj-date-stepper">
+                <button type="button" class="sj-step-btn" id="sjDatePrev" title="Lùi 1 ngày">◀</button>
+                <input id="sjDate" class="sj-date-hero-inp" type="text" placeholder="VD: 12.NOV hoặc 12/11" aria-label="Ngày đang làm việc">
+                <input id="sjDatePicker" class="sj-date-picker-native" type="date" aria-label="Chọn ngày từ lịch" title="Chọn nhanh từ lịch">
+                <button type="button" class="sj-step-btn" id="sjDateNext" title="Tăng 1 ngày">▶</button>
+                <button type="button" class="sj-step-btn sj-today-btn" id="sjDateToday">Hôm nay</button>
+              </div>
+              <span id="sjDateBarStatus" class="sj-date-bar-status"></span>
             </div>
+            <div id="sjDateChips" class="sj-date-chips"></div>
+          </div>
+
+          <!-- Chế độ 1: Form chi tiết (hỗ trợ cả nhiều loại xe / FCL+LCL lẫn nhau) -->
+          <div id="sjFormWrap">
+            <div class="sj-form-grid-v2">
+              <label class="sj-field">
+                <span>Booking Ref</span>
+                <textarea id="sjBookingRefs" rows="1" class="sj-multi" placeholder="VD: SE1809260288"></textarea>
+              </label>
+              <label class="sj-field">
+                <span>Shipment</span>
+                <textarea id="sjShipments" rows="1" class="sj-multi" placeholder="VD: S02315494"></textarea>
+              </label>
+              <label class="sj-field">
+                <span>Số Booking</span>
+                <textarea id="sjBookings" rows="1" class="sj-multi" placeholder="VD: WAL076N05527HN0 WAL076N05528HN0"></textarea>
+              </label>
+              <label class="sj-field">
+                <span>Số Cont</span>
+                <textarea id="sjConts" rows="1" class="sj-multi" placeholder="VD: FSCU5960847"></textarea>
+              </label>
+
+              <div class="sj-field">
+                <span>Type of Truck</span>
+                <div class="sj-truck-combo">
+                  <input id="sjTruckCode" type="text" class="sj-multi-inline" placeholder="VD: 8T · hoặc 5T 1.25T 40HC" aria-label="Type of Truck">
+                  <select id="sjTruckQuick" class="sj-truck-quick" aria-label="Chọn nhanh loại xe" title="Chọn nhanh 1 loại xe / Cont">
+                    <option value="">Chọn ▾</option>
+                    ${buildVehicleOptionsHtml("")}
+                  </select>
+                </div>
+              </div>
+              <label class="sj-field">
+                <span>Volume</span>
+                <textarea id="sjVolumes" rows="1" class="sj-multi" placeholder="VD: 5.571 4.414 hoặc 40GP 40HC"></textarea>
+              </label>
+              <label class="sj-field">
+                <span>Giờ vào (In)</span>
+                <input id="sjInTimes" type="text" placeholder="VD: 08:19">
+              </label>
+              <label class="sj-field">
+                <span>Giờ ra (Out)</span>
+                <input id="sjOutTimes" type="text" placeholder="VD: 16:40">
+              </label>
+
+              <div class="sj-check-row sj-span-4">
+                <label class="check-inline">
+                  <input id="sjNextDay" type="checkbox">
+                  <span>Ra ngày hôm sau</span>
+                </label>
+                <label class="check-inline">
+                  <input id="sjDeductLunch" type="checkbox" checked>
+                  <span>Trừ nghỉ trưa (12h–13h)</span>
+                </label>
+                <span class="sj-form-tip">Mẹo: Gõ nhiều loại xe cách dấu cách (VD: <code>5T 1.25T 40HC</code>) hoặc dán cỡ Cont ở <code>Volume</code> (<code>40GP 40HC</code>) để tách từng chuyến tự động.</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Chế độ 2: Nhập nhanh hàng loạt (Dán nhiều dòng từ Excel nhà xe + Bảng kiểm soát) -->
+          <div id="sjBatchWrap" hidden>
+            <div class="sj-batch-top">
+              <label class="sj-field sj-batch-paste-box">
+                <span>Dán trực tiếp nhiều dòng từ Excel (hỗ trợ lẫn FCL & LCL khác loại xe · cột: Booking Ref | Shipment | Booking | Cont No. | Type of Truck | Volume | In | Out)</span>
+                <textarea id="sjBatchInput" rows="4" class="sj-multi" placeholder="Copy các dòng từ bảng kê nhà xe (Excel) rồi nhấn Cmd/Ctrl+V vào đây... (có thể có thêm cột Ngày ở đầu hoặc dòng Ngày như 12.NOV)"></textarea>
+              </label>
+              <div class="sj-batch-opts">
+                <label class="check-inline">
+                  <input id="sjBatchDefaultTenda" type="checkbox" checked>
+                  <span>Mặc định bật Tenda (1tr)</span>
+                </label>
+                <label class="check-inline">
+                  <input id="sjBatchAutoCombine" type="checkbox" checked>
+                  <span>Tự gộp Combine khi dòng dưới trống Type of Truck</span>
+                </label>
+                <label class="check-inline">
+                  <input id="sjBatchDeductLunch" type="checkbox" checked>
+                  <span>Trừ nghỉ trưa (12h–13h)</span>
+                </label>
+                <div class="sj-batch-mini-acts">
+                  <button type="button" class="btn btn-sm btn-ghost" id="sjBatchAddRow">+ Thêm dòng trống</button>
+                  <button type="button" class="btn btn-sm btn-ghost" id="sjBatchClear">Xoá nháp</button>
+                </div>
+              </div>
+            </div>
+            <div id="sjBatchPreviewArea"></div>
           </div>
         </div>
 
-        <!-- Khối 2: Chi phí phát sinh -->
-        <div class="sj-editor-card">
+        <!-- Khối 2: Chi phí phát sinh (hiện khi ở chế độ Form) -->
+        <div class="sj-editor-card" id="sjFeesCard">
           <div class="sj-editor-head">
             <div class="sj-editor-title">
               <strong>Chi phí phát sinh</strong>
@@ -1356,20 +2376,87 @@
           </div>
         </div>
 
-        <!-- Khối 3: Bảng kê & Xuất Excel -->
+        <!-- Khối 3: Bảng kê, Kiểm soát chất lượng & Xuất Excel -->
         <div class="sj-preview-card">
           <div class="sj-preview-bar">
             <div class="sj-search-box">
               <input id="sjSearch" type="search" placeholder="Tìm Booking, SE, Shipment, Cont, Ngày..." value="${esc(searchQuery)}">
             </div>
             <div class="sj-export-btns">
+              <span id="sjExportFilePreview" class="sj-file-badge" title="Tên file khi bấm Xuất Excel (.xlsx)"></span>
+              <button type="button" class="btn btn-sm btn-ghost" id="sjUndoBtn" disabled title="Hoàn tác thao tác vừa làm">Hoàn tác</button>
               <button type="button" class="btn btn-primary" id="sjPrintBtn">In / Lưu PDF</button>
               <button type="button" class="btn" id="sjExcelBtn">Xuất Excel (.xlsx)</button>
             </div>
           </div>
+          <div id="sjAuditBar" class="sj-audit-bar" hidden></div>
           <div class="paper sj-paper" id="sjPreview"></div>
         </div>
       </div>
+    `;
+  }
+
+  function syncHeaderInputs() {
+    if ($("#sjTitle")) $("#sjTitle").value = sjState.title || "";
+    if ($("#sjSheetName")) $("#sjSheetName").value = sjState.sheetName || "";
+    if ($("#sjVatOn")) $("#sjVatOn").checked = !!sjState.vatOn;
+    if ($("#sjVatRate")) $("#sjVatRate").value = sjState.vatRate ?? 8;
+  }
+
+  function fmtSavedTime(iso) {
+    try {
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return "";
+      const p = (n) => String(n).padStart(2, "0");
+      return `${p(d.getDate())}/${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`;
+    } catch {
+      return "";
+    }
+  }
+
+  function renderArchiveDrawer() {
+    const btn = $("#sjToggleArchiveBtn");
+    if (btn) btn.textContent = `Bảng kê đã lưu (${sjArchives.length})`;
+    const el = $("#sjArchiveDrawer");
+    if (!el) return;
+    el.hidden = !showArchiveDrawer;
+    if (!showArchiveDrawer) return;
+
+    const listHtml = sjArchives.length
+      ? `<div class="sj-arch-list">
+          ${sjArchives
+            .map(
+              (a) => `<div class="sj-arch-item ${a.id === sjState.activeArchiveId ? "active" : ""}">
+                <div class="sj-arch-meta">
+                  <strong>${esc(a.name)}</strong>
+                  <span class="sj-arch-tag ${a.autoBackup ? "auto" : ""}">${a.autoBackup ? "Tự động sao lưu" : a.id === sjState.activeArchiveId ? "Đang mở" : "Đã lưu"}</span>
+                  <small>${esc(fmtSavedTime(a.savedAt))} · ${a.tripCount || 0} chuyến (${a.bookingCount || 0} BK) · <b>${fmt(a.grandTotal || 0)} đ</b></small>
+                </div>
+                <div class="sj-arch-acts">
+                  <button type="button" class="sj-op-btn ok" data-arch-open="${esc(a.id)}">Mở lại</button>
+                  <button type="button" class="sj-op-btn" data-arch-dl="${esc(a.id)}">Tải .json</button>
+                  <button type="button" class="sj-op-btn del" data-arch-del="${esc(a.id)}">Xoá</button>
+                </div>
+              </div>`
+            )
+            .join("")}
+        </div>`
+      : `<div class="sj-arch-empty">Chưa có bảng kê nào trong kho lưu trữ. Bấm <b>Lưu bảng kê</b> để lưu từng kỳ riêng biệt (hoặc hệ thống tự lưu dự phòng trước khi Xoá bảng kê).</div>`;
+
+    el.innerHTML = `
+      <div class="sj-arch-head">
+        <div>
+          <strong>Kho bảng kê đã lưu & Sao lưu dữ liệu</strong>
+          <small>Tự động bảo vệ dữ liệu trước khi Reset · Hỗ trợ xuất/nhập file <code>.json</code> và nạp lại từ file Excel <code>.xlsx</code></small>
+        </div>
+        <div class="sj-arch-tools">
+          <button type="button" class="btn btn-sm" id="sjSaveAsNewArch">+ Lưu thành bản mới</button>
+          <button type="button" class="btn btn-sm btn-ghost" id="sjExportJsonBtn">Xuất backup (.json)</button>
+          <button type="button" class="btn btn-sm btn-ghost" id="sjImportJsonBtn">Khôi phục (.json)</button>
+          <button type="button" class="btn btn-sm btn-ghost" id="sjImportXlsxBtn">Nạp lại từ Excel (.xlsx)</button>
+        </div>
+      </div>
+      ${listHtml}
     `;
   }
 
@@ -1410,6 +2497,162 @@
     });
   }
 
+  function updateEntryModeUi() {
+    const formWrap = $("#sjFormWrap");
+    const feesCard = $("#sjFeesCard");
+    const batchWrap = $("#sjBatchWrap");
+    if (formWrap) formWrap.hidden = entryMode !== "form";
+    if (feesCard) feesCard.hidden = entryMode !== "form";
+    if (batchWrap) batchWrap.hidden = entryMode !== "batch";
+    document.querySelectorAll(".sj-mode-btn").forEach((b) => {
+      b.classList.toggle("on", b.dataset.sjMode === entryMode);
+    });
+    if (entryMode === "batch") renderBatchPreview();
+  }
+
+  function updateDateBarUi() {
+    const curLabel = normalizeDateLabel(draft?.date || "") || "";
+    const picker = $("#sjDatePicker");
+    if (picker && document.activeElement !== picker && parseDateInfo(curLabel)) {
+      picker.value = shortDateToIso(curLabel);
+    }
+    const statusEl = $("#sjDateBarStatus");
+    if (statusEl) {
+      if (!curLabel) {
+        statusEl.textContent = "Chưa chọn ngày";
+        statusEl.className = "sj-date-bar-status warn";
+      } else if (!parseDateInfo(curLabel)) {
+        statusEl.textContent = "Định dạng ngày chưa chuẩn (VD: 12.NOV hoặc 12/11)";
+        statusEl.className = "sj-date-bar-status warn";
+      } else {
+        const countOnDate = sjState.trips.filter((t) => normalizeDateLabel(t.date) === curLabel).length;
+        statusEl.textContent = countOnDate > 0 ? `Ngày này đang có ${countOnDate} chuyến` : `Ngày mới trong bảng kê`;
+        statusEl.className = "sj-date-bar-status ok";
+      }
+    }
+
+    const chipsEl = $("#sjDateChips");
+    if (chipsEl) {
+      const sorted = sortTripsChronologically(sjState.trips);
+      const uniqueDates = [];
+      const seen = new Set();
+      sorted.forEach((t) => {
+        const lbl = normalizeDateLabel(t.date);
+        if (lbl && !seen.has(lbl)) {
+          seen.add(lbl);
+          uniqueDates.push(lbl);
+        }
+      });
+      if (uniqueDates.length) {
+        chipsEl.innerHTML =
+          `<span class="sj-chips-lbl">Chọn nhanh ngày có sẵn:</span>` +
+          uniqueDates
+            .map(
+              (d) => `<button type="button" class="sj-date-chip ${d === curLabel ? "on" : ""}" data-sj-pick-date="${esc(d)}">${esc(d)}</button>`
+            )
+            .join("");
+      } else {
+        chipsEl.innerHTML = "";
+      }
+    }
+
+    const saveBtn = $("#sjSaveTripBtn");
+    if (saveBtn) {
+      const dateSuffix = curLabel ? ` ${curLabel}` : "";
+      saveBtn.textContent = editingTripId
+        ? `Lưu thay đổi${dateSuffix ? ` (${curLabel})` : ""}`
+        : `+ Thêm vào ngày${dateSuffix || " ..."}`;
+    }
+  }
+
+  function renderBatchPreview() {
+    const area = $("#sjBatchPreviewArea");
+    if (!area) return;
+    if (!batchState.rows.length) {
+      area.innerHTML = `<div class="sj-batch-empty">Chưa có dòng dữ liệu nào. Dán từ Excel vào ô phía trên hoặc bấm <b>+ Thêm dòng trống</b> để nhập nhiều chuyến khác loại xe cùng lúc.</div>`;
+      return;
+    }
+
+    const valRes = validateBatchRows(batchState.rows, sjState.trips);
+    const statusBar = `
+      <div class="sj-batch-summary">
+        <div class="sj-batch-badges">
+          <span class="sj-b-pill ok">✓ ${valRes.tripCount} chuyến (${batchState.rows.length} dòng) · Dự kiến: <b>${fmt(valRes.previewTotal)} đ</b></span>
+          ${valRes.warnings.length ? `<span class="sj-b-pill warn">⚠ ${valRes.warnings.length} cảnh báo trùng lặp</span>` : ""}
+          ${valRes.errors.length ? `<span class="sj-b-pill err">✕ ${valRes.errors.length} dòng lỗi cần sửa</span>` : ""}
+        </div>
+        <button type="button" class="btn btn-primary" id="sjBatchCommitBtn" ${valRes.tripCount === 0 ? "disabled" : ""}>
+          + Thêm ${valRes.tripCount} chuyến vào bảng kê
+        </button>
+      </div>
+    `;
+
+    const rowsHtml = batchState.rows
+      .map((r, idx) => {
+        const fl = valRes.rowFlags[idx] || {};
+        const trCls = fl.error ? "is-err" : fl.warn ? "is-warn" : r.combineWithPrev ? "is-comb" : "";
+        const statusTxt = fl.error
+          ? `<span class="sj-cell-err" title="${esc(fl.error)}">${esc(fl.error)}</span>`
+          : fl.warn
+          ? `<span class="sj-cell-warn" title="${esc(fl.warn)}">${esc(fl.warn)}</span>`
+          : r.combineWithPrev
+          ? `<span class="sj-cell-comb">↳ Gộp dòng trên</span>`
+          : `<span class="sj-cell-ok">OK</span>`;
+        return `
+          <tr class="${trCls}" data-br-idx="${idx}">
+            <td class="c">${idx + 1}</td>
+            <td><input type="text" class="sj-b-inp w-date" data-br-field="date" value="${esc(r.date)}"></td>
+            <td class="c"><input type="checkbox" data-br-field="combineWithPrev" ${r.combineWithPrev ? "checked" : ""} ${idx === 0 ? "disabled" : ""} title="Gộp Combine vào chuyến dòng ngay trên"></td>
+            <td><input type="text" class="sj-b-inp w-ref" data-br-field="ref" value="${esc(r.ref)}" placeholder="SE..."></td>
+            <td><input type="text" class="sj-b-inp w-ship" data-br-field="shipment" value="${esc(r.shipment)}" placeholder="S02..."></td>
+            <td><input type="text" class="sj-b-inp w-bk" data-br-field="booking" value="${esc(r.booking)}" placeholder="Booking"></td>
+            <td><input type="text" class="sj-b-inp w-cont" data-br-field="contNo" value="${esc(r.contNo)}" placeholder="Cont No."></td>
+            <td>
+              <select class="sj-b-sel" data-br-field="truckCode" ${r.combineWithPrev ? "disabled" : ""}>
+                ${buildVehicleOptionsHtml(r.truckCode)}
+              </select>
+            </td>
+            <td><input type="text" class="sj-b-inp w-vol" data-br-field="volume" value="${esc(r.volume)}" placeholder="Vol"></td>
+            <td><input type="text" class="sj-b-inp w-time" data-br-field="inTime" value="${esc(r.inTime)}" placeholder="08:00" ${r.combineWithPrev ? "disabled" : ""}></td>
+            <td><input type="text" class="sj-b-inp w-time" data-br-field="outTime" value="${esc(r.outTime)}" placeholder="11:00" ${r.combineWithPrev ? "disabled" : ""}></td>
+            <td class="c"><input type="checkbox" data-br-field="tendaOn" ${r.tendaOn ? "checked" : ""} ${r.combineWithPrev ? "disabled" : ""}></td>
+            <td><input type="number" class="sj-b-inp w-toll" data-br-field="tollFee" value="${esc(r.tollFee || 0)}" step="1000" min="0" ${r.combineWithPrev ? "disabled" : ""}></td>
+            <td class="sj-b-status">${statusTxt}</td>
+            <td class="c"><button type="button" class="sj-op-btn del" data-br-del="${idx}" title="Xoá dòng">×</button></td>
+          </tr>
+        `;
+      })
+      .join("");
+
+    area.innerHTML = `
+      ${statusBar}
+      <div class="sj-batch-table-wrap">
+        <table class="sj-batch-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Ngày</th>
+              <th title="Gộp Combine với dòng ngay trên">Gộp</th>
+              <th>Booking Ref</th>
+              <th>Shipment</th>
+              <th>Số Booking</th>
+              <th>Số Cont</th>
+              <th>Type of Truck</th>
+              <th>Volume</th>
+              <th>In</th>
+              <th>Out</th>
+              <th>Tenda</th>
+              <th>Cao tốc</th>
+              <th>Kiểm soát</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+    `;
+  }
+
   function syncDraftToForm() {
     if (!draft) return;
     const setVal = (sel, v) => {
@@ -1444,22 +2687,20 @@
 
     const modeTitle = $("#sjFormModeTitle");
     const modeBadge = $("#sjModeBadge");
-    const saveBtn = $("#sjSaveTripBtn");
     if (editingTripId) {
       if (modeTitle) modeTitle.textContent = "Sửa chuyến phát sinh";
       if (modeBadge) {
         modeBadge.textContent = "Đang sửa";
         modeBadge.className = "sj-pill edit";
       }
-      if (saveBtn) saveBtn.textContent = "Lưu thay đổi";
     } else {
       if (modeTitle) modeTitle.textContent = "Thêm chuyến phát sinh";
       if (modeBadge) {
         modeBadge.textContent = "Mới";
         modeBadge.className = "sj-pill";
       }
-      if (saveBtn) saveBtn.textContent = "+ Thêm vào bảng kê";
     }
+    updateDateBarUi();
     updateDraftAmountsUi();
   }
 
@@ -1467,7 +2708,8 @@
     if (!draft) return;
     const expanded = expandDraftRows(draft);
     if (!expanded.splitCosts) {
-      const timing = computeTimingForPair(expanded.rows[0].inTime, expanded.rows[0].outTime, draft.truckCode, draft.deductLunch, draft.nextDay);
+      const firstRow = expanded.rows[0];
+      const timing = computeTimingForPair(firstRow.inTime, firstRow.outTime, firstRow.veh.code, draft.deductLunch, draft.nextDay);
       if (timing.hasTime) {
         if (forceAll || !manualLocks.extraTrucks) draft.extraTrucks = timing.extraTrucks;
         if (forceAll || !manualLocks.waitHours) draft.waitHours = timing.waitHours;
@@ -1494,7 +2736,13 @@
       if (expanded.rowCount > 1 && !expanded.splitCosts) {
         hintEl.textContent = `Combine ${expanded.rowCount} Booking · Tính phí 1 lần`;
       } else if (expanded.splitCosts) {
-        hintEl.textContent = `${expanded.rowCount} dòng riêng (${expanded.mergeCont ? "chung Cont" : "tách Cont / tách giờ"})`;
+        const reasons = [];
+        if (expanded.isSplitByTruck) reasons.push("nhiều loại xe");
+        if (expanded.isSplitByMixedFclVol) reasons.push("nhiều cỡ Cont");
+        if (expanded.isSplitByCont) reasons.push("nhiều Cont");
+        if (!reasons.length) reasons.push("nhiều cặp giờ");
+        const vehList = expanded.rows.map((r) => (r.veh.isFcl ? r.volume || r.veh.defaultVol : r.veh.truckCell)).join(", ");
+        hintEl.textContent = `Tách thành ${expanded.rowCount} chuyến riêng (${reasons.join(" + ")}: ${vehList})`;
       } else {
         hintEl.textContent = "";
       }
@@ -1504,7 +2752,7 @@
     if (explainEl) {
       const firstTiming = lineCalcs[0].timing;
       const parts = [
-        `${veh.truckCell}: <b>${fmt(truckUnit)} đ/truck</b>`,
+        `${veh.isFcl ? veh.defaultVol || "FCL" : veh.truckCell}: <b>${fmt(truckUnit)} đ/truck</b>`,
         `Chờ: <b>${fmt(veh.waitRate)} đ/h</b>`,
         `Overnight: <b>${fmt(overnightUnit)} đ/đêm</b>`,
       ];
@@ -1518,8 +2766,8 @@
       explainEl.innerHTML = parts.join(" · ");
     }
 
-    const sumTruck = round3(lineCalcs.reduce((s, c) => s + c.extraTrucks * truckUnit, 0));
-    const sumCancel = round3(lineCalcs.reduce((s, c) => s + c.cancelCount * truckUnit, 0));
+    const sumTruck = round3(lineCalcs.reduce((s, c) => s + c.extraTrucks * (c.truckUnit ?? truckUnit), 0));
+    const sumCancel = round3(lineCalcs.reduce((s, c) => s + c.cancelCount * (c.truckUnit ?? truckUnit), 0));
     const sumWait = round3(lineCalcs.reduce((s, c) => s + c.waitFee, 0));
     const sumOvn = round3(lineCalcs.reduce((s, c) => s + c.overnightFee, 0));
     const sumShell = round3(lineCalcs.reduce((s, c) => s + c.shellFee, 0));
@@ -1543,11 +2791,31 @@
     if (!searchQuery.trim()) return sjState.trips;
     const q = norm(searchQuery);
     return sjState.trips.filter((t) =>
-      [t.date, t.bookingRefsText, t.shipmentsText, t.bookingsText, t.contsText, t.truckCode, t.note, t.misaInvoice]
+      [t.date, t.bookingRefsText, t.shipmentsText, t.bookingsText, t.contsText, t.truckCode, t.volumesText, t.note, t.misaInvoice]
         .map(norm)
         .join(" ")
         .includes(q)
     );
+  }
+
+  function renderAuditBar() {
+    const el = $("#sjAuditBar");
+    if (!el) return;
+    if (!sjState.trips.length) {
+      el.hidden = true;
+      return;
+    }
+    const audit = auditStatementTrips(sjState.trips);
+    el.hidden = false;
+    if (audit.ok) {
+      el.className = "sj-audit-bar ok";
+      el.innerHTML = `<span>✓ Kiểm soát dữ liệu: <b>Đạt chuẩn</b> · Không phát hiện trùng Booking/Cont hoặc thiếu ngày.</span>`;
+    } else {
+      el.className = "sj-audit-bar warn";
+      const previewList = audit.warnings.slice(0, 4).map(esc).join(" · ");
+      const more = audit.warnings.length > 4 ? ` (+${audit.warnings.length - 4} cảnh báo khác)` : "";
+      el.innerHTML = `<span>⚠ Kiểm soát dữ liệu (${audit.warnings.length} cần rà): ${previewList}${more}</span>`;
+    }
   }
 
   function renderSunjune() {
@@ -1565,11 +2833,61 @@
         .join("");
     }
     renderTariffDrawer();
+    renderArchiveDrawer();
+    updateDateBarUi();
+
     const sheetInp = $("#sjSheetName");
     if (sheetInp) {
       sheetInp.placeholder = `Sheet: ${autoSheetName(sjState.trips)}`;
     }
+    const fileBadge = $("#sjExportFilePreview");
+    if (fileBadge) {
+      fileBadge.textContent = sjState.trips.length ? `File: ${autoExportFileName(sjState.trips)}.xlsx` : "";
+    }
+    const undoBtn = $("#sjUndoBtn");
+    if (undoBtn) {
+      undoBtn.disabled = undoStack.length === 0;
+    }
+
+    renderAuditBar();
     if ($("#sjPreview")) $("#sjPreview").innerHTML = buildStatementHtml(filteredTrips(), false);
+    if (entryMode === "batch") renderBatchPreview();
+  }
+
+  function splitTripIntoIndividualTrips(copy, detail) {
+    const { expanded, lineCalcs } = detail;
+    return expanded.rows.map((r, i) => {
+      const lc = lineCalcs[i];
+      const baseId = copy.id || "sj_" + Date.now();
+      return {
+        id: i === 0 && editingTripId ? copy.id : `${baseId}_${i}_${Math.random().toString(36).slice(2, 5)}`,
+        date: copy.date,
+        bookingRefsText: r.ref || "",
+        shipmentsText: r.shipment || "",
+        bookingsText: r.booking || "",
+        contsText: r.contNo || "",
+        truckCode: r.veh.code,
+        volumesText: r.volume || "",
+        inTimesText: r.inTime || "",
+        outTimesText: r.outTime || "",
+        nextDay: !!copy.nextDay,
+        deductLunch: copy.deductLunch !== false,
+        factoryKey: copy.factoryKey || sjState.defaultFactory || "sunjune",
+        extraTrucks: lc.extraTrucks,
+        cancelCount: lc.cancelCount,
+        waitHours: lc.waitHours,
+        overnightCount: lc.overnightCount,
+        shellFrom: copy.shellFrom || "",
+        shellTo: copy.shellTo || "",
+        shellDays: lc.shellDays || 0,
+        tendaOn: !!copy.tendaOn,
+        tollFee: lc.tollFee || 0,
+        note: lc.note || "",
+        misaInvoice: copy.lineMisa?.[i]?.inv ?? (i === 0 ? copy.misaInvoice || "" : ""),
+        misaAmount: copy.lineMisa?.[i]?.amt ?? (i === 0 ? copy.misaAmount || "" : ""),
+        lineMisa: [],
+      };
+    });
   }
 
   function saveDraftTrip() {
@@ -1584,22 +2902,37 @@
       return;
     }
     const copy = JSON.parse(JSON.stringify(draft));
+    delete copy.explicitRows; // Form chỉnh tay luôn đọc từ text fields
     copy.date = normalizeDateLabel(copy.date);
+    if (!parseDateInfo(copy.date)) {
+      toast("Ngày chưa đúng định dạng (VD: 12.NOV hoặc 12/11). Hãy kiểm tra lại thanh Ngày ở trên.");
+      return;
+    }
+
+    const detail = calcTripDetails(copy);
+    const shouldSplitToSeparateTrips = detail.expanded.splitCosts && detail.expanded.rowCount > 1;
+    const toInsert = shouldSplitToSeparateTrips
+      ? splitTripIntoIndividualTrips(copy, detail)
+      : [Object.assign(copy, { truckCode: detail.expanded.rows[0].veh.code })];
+
     const hadDateAlready = sjState.trips.some((t) => normalizeDateLabel(t.date) === copy.date && t.id !== editingTripId);
+    pushUndoSnapshot(editingTripId ? `sửa chuyến ${copy.date}` : `thêm ${toInsert.length} chuyến ngày ${copy.date}`);
 
     if (editingTripId) {
       const idx = sjState.trips.findIndex((t) => t.id === editingTripId);
-      if (idx >= 0) sjState.trips[idx] = copy;
-      else sjState.trips.push(copy);
+      if (idx >= 0) sjState.trips.splice(idx, 1, ...toInsert);
+      else sjState.trips.push(...toInsert);
       sjState.trips = sortTripsChronologically(sjState.trips);
-      toast(`Đã cập nhật chuyến (${copy.date || "chưa ghi ngày"}).`);
+      toast(`Đã cập nhật chuyến (${copy.date}).`);
     } else {
-      sjState.trips.push(copy);
+      sjState.trips.push(...toInsert);
       sjState.trips = sortTripsChronologically(sjState.trips);
       toast(
-        hadDateAlready && copy.date
-          ? `Đã thêm vào đúng nhóm ngày ${copy.date} (tự động sắp xếp thứ tự).`
-          : "Đã thêm chuyến vào bảng kê (đã sắp xếp đúng thứ tự ngày)."
+        toInsert.length > 1
+          ? `Đã tự động tách & thêm ${toInsert.length} chuyến riêng vào ngày ${copy.date}.`
+          : hadDateAlready
+          ? `Đã thêm vào đúng nhóm ngày ${copy.date} (đã xếp đúng thứ tự).`
+          : `Đã thêm chuyến vào ngày ${copy.date}.`
       );
     }
 
@@ -1617,6 +2950,7 @@
     if (sjState.trips.length && !window.confirm("Bảng kê đang có dữ liệu. Thêm các chuyến ví dụ mẫu vào bảng kê?")) {
       return;
     }
+    pushUndoSnapshot("nạp ví dụ mẫu");
     const samples = [
       {
         id: "sj_s1",
@@ -1707,7 +3041,16 @@
     sjState.trips = sortTripsChronologically(sjState.trips);
     saveState();
     renderSunjune();
-    toast("Đã nạp 3 chuyến ví dụ mẫu (có combine & dòng Ngày nằm ngang).");
+    toast("Đã nạp 3 chuyến ví dụ mẫu.");
+  }
+
+  function downloadJsonObject(filename, obj) {
+    const blob = new Blob([JSON.stringify(obj, null, 2)], { type: "application/json;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
   }
 
   function bindEvents() {
@@ -1732,6 +3075,118 @@
       saveState();
       renderSunjune();
     });
+
+    // Kho lưu bảng kê & Sao lưu / Khôi phục
+    bindClick("#sjSaveArchiveBtn", () => {
+      if (!sjState.trips.length) return toast("Bảng kê đang trống, chưa có gì để lưu.");
+      const rec = saveCurrentToArchive({ autoBackup: false });
+      renderArchiveDrawer();
+      if (rec) toast(`Đã lưu bảng kê "${rec.name}" vào kho (${rec.tripCount} chuyến).`);
+    });
+    bindClick("#sjToggleArchiveBtn", () => {
+      showArchiveDrawer = !showArchiveDrawer;
+      renderArchiveDrawer();
+    });
+    on("#sjArchiveDrawer", "click", (e) => {
+      if (e.target.closest("#sjSaveAsNewArch")) {
+        if (!sjState.trips.length) return toast("Bảng kê đang trống.");
+        const rec = saveCurrentToArchive({ autoBackup: false, forceNew: true });
+        renderArchiveDrawer();
+        if (rec) toast(`Đã lưu thành bản mới "${rec.name}".`);
+        return;
+      }
+      if (e.target.closest("#sjExportJsonBtn")) {
+        const payload = buildJsonBackupPayload(true);
+        const file = `${safeFileName(autoExportFileName(sjState.trips))}_BACKUP.json`;
+        downloadJsonObject(file, payload);
+        toast(`Đã tải file sao lưu ${file}`);
+        return;
+      }
+      if (e.target.closest("#sjImportJsonBtn")) {
+        $("#sjJsonImportFile")?.click();
+        return;
+      }
+      if (e.target.closest("#sjImportXlsxBtn")) {
+        $("#sjXlsxImportFile")?.click();
+        return;
+      }
+      const openBtn = e.target.closest("[data-arch-open]");
+      if (openBtn) {
+        openArchiveById(openBtn.dataset.archOpen);
+        return;
+      }
+      const dlBtn = e.target.closest("[data-arch-dl]");
+      if (dlBtn) {
+        const found = sjArchives.find((a) => a.id === dlBtn.dataset.archDl);
+        if (!found) return;
+        downloadJsonObject(`${safeFileName(found.name)}.json`, {
+          app: "LigentiaWorkSpace-Sunjune",
+          version: 2,
+          exportedAt: new Date().toISOString(),
+          current: found.state,
+          archives: [],
+        });
+        toast(`Đã tải file backup cho "${found.name}".`);
+        return;
+      }
+      const delBtn = e.target.closest("[data-arch-del]");
+      if (delBtn) {
+        const id = delBtn.dataset.archDel;
+        const found = sjArchives.find((a) => a.id === id);
+        if (!found || !window.confirm(`Xoá bảng kê "${found.name}" khỏi kho lưu trữ?`)) return;
+        sjArchives = sjArchives.filter((a) => a.id !== id);
+        if (sjState.activeArchiveId === id) sjState.activeArchiveId = "";
+        saveArchives();
+        saveState();
+        renderArchiveDrawer();
+        toast("Đã xoá khỏi kho lưu trữ.");
+      }
+    });
+
+    on("#sjJsonImportFile", "change", (e) => {
+      const f = e.target.files?.[0];
+      e.target.value = "";
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result || ""));
+          const count = restoreFromJsonPayload(parsed, "replace");
+          syncHeaderInputs();
+          renderSunjune();
+          toast(`Đã khôi phục ${count} chuyến từ file ${f.name} (bản cũ đã tự lưu dự phòng).`);
+        } catch (err) {
+          toast(`Không đọc được file JSON: ${err.message}`, 5000);
+        }
+      };
+      reader.readAsText(f);
+    });
+
+    on("#sjXlsxImportFile", "change", (e) => {
+      const f = e.target.files?.[0];
+      e.target.value = "";
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const res = parseSunjuneXlsxArrayBuffer(new Uint8Array(reader.result));
+          if (!res.trips.length) return toast("Không tìm thấy chuyến phát sinh nào trong file Excel.");
+          if (sjState.trips.length) saveCurrentToArchive({ autoBackup: true });
+          sjState.title = res.title || sjState.title;
+          sjState.sheetName = res.sheetName || "";
+          sjState.activeArchiveId = "";
+          sjState.trips = res.trips;
+          saveState();
+          syncHeaderInputs();
+          renderSunjune();
+          toast(`Đã nạp lại ${res.trips.length} chuyến từ ${f.name} (bản cũ đã tự lưu dự phòng).`);
+        } catch (err) {
+          toast(`Không nạp được file Excel: ${err.message}`, 5000);
+        }
+      };
+      reader.readAsArrayBuffer(f);
+    });
+
     bindClick("#sjToggleTariff", () => {
       showTariffDrawer = !showTariffDrawer;
       renderTariffDrawer();
@@ -1739,19 +3194,82 @@
     bindClick("#sjLoadSample", loadSampleTrips);
     bindClick("#sjClearAll", () => {
       if (!sjState.trips.length) return;
-      if (!window.confirm("Xoá toàn bộ các chuyến trong Bảng kê Sunjune?")) return;
+      if (!window.confirm("Hệ thống sẽ TỰ ĐỘNG lưu 1 bản sao dự phòng vào mục 'Bảng kê đã lưu' trước khi làm trống bảng kê hiện tại. Bạn có chắc muốn xoá bảng kê đang làm?")) {
+        return;
+      }
+      pushUndoSnapshot("xoá bảng kê");
+      saveCurrentToArchive({ autoBackup: true });
       sjState.trips = [];
+      sjState.activeArchiveId = "";
       saveState();
       renderSunjune();
-      toast("Đã xoá bảng kê.");
+      toast("Đã lưu bản dự phòng vào 'Bảng kê đã lưu' và làm trống bảng kê.");
     });
 
-    // Khối 1: Thêm chuyến phát sinh
+    // Chuyển đổi 2 chế độ nhập
+    on("#vSunjune", "click", (e) => {
+      const mBtn = e.target.closest("[data-sj-mode]");
+      if (mBtn) {
+        entryMode = mBtn.dataset.sjMode === "batch" ? "batch" : "form";
+        updateEntryModeUi();
+        return;
+      }
+      const chip = e.target.closest("[data-sj-pick-date]");
+      if (chip) {
+        draft.date = chip.dataset.sjPickDate;
+        if ($("#sjDate")) $("#sjDate").value = draft.date;
+        updateDateBarUi();
+      }
+    });
+
+    // Thanh Ngày đang làm việc
     on("#sjDate", "input", (e) => {
       draft.date = e.target.value;
+      updateDateBarUi();
     });
-    on("#sjTruckCode", "change", (e) => {
+    on("#sjDate", "blur", () => {
+      const n = normalizeDateLabel(draft.date);
+      if (n) {
+        draft.date = n;
+        if ($("#sjDate")) $("#sjDate").value = n;
+        updateDateBarUi();
+      }
+    });
+    on("#sjDatePicker", "change", (e) => {
+      const lbl = formatShortDate(e.target.value);
+      if (lbl) {
+        draft.date = lbl;
+        if ($("#sjDate")) $("#sjDate").value = lbl;
+        updateDateBarUi();
+      }
+    });
+    bindClick("#sjDatePrev", () => {
+      draft.date = shiftShortDate(draft.date, -1);
+      if ($("#sjDate")) $("#sjDate").value = draft.date;
+      updateDateBarUi();
+    });
+    bindClick("#sjDateNext", () => {
+      draft.date = shiftShortDate(draft.date, 1);
+      if ($("#sjDate")) $("#sjDate").value = draft.date;
+      updateDateBarUi();
+    });
+    bindClick("#sjDateToday", () => {
+      draft.date = formatShortDate(todayIso());
+      if ($("#sjDate")) $("#sjDate").value = draft.date;
+      updateDateBarUi();
+    });
+
+    // Khối 1: Form chi tiết (hỗ trợ nhiều loại xe / FCL+LCL)
+    on("#sjTruckCode", "input", (e) => {
       draft.truckCode = e.target.value;
+      applyAutoFromTime(false);
+    });
+    on("#sjTruckQuick", "change", (e) => {
+      const val = e.target.value;
+      if (!val) return;
+      draft.truckCode = val;
+      if ($("#sjTruckCode")) $("#sjTruckCode").value = val;
+      e.target.value = "";
       applyAutoFromTime(false);
     });
     on("#sjBookingRefs", "input", (e) => {
@@ -1770,6 +3288,7 @@
     });
     on("#sjVolumes", "input", (e) => {
       draft.volumesText = e.target.value;
+      applyAutoFromTime(false);
     });
     on("#sjInTimes", "input", (e) => {
       draft.inTimesText = e.target.value;
@@ -1797,6 +3316,128 @@
     on("#sjDeductLunch", "change", (e) => {
       draft.deductLunch = e.target.checked;
       applyAutoFromTime(false);
+    });
+
+    // Chế độ 2: Nhập hàng loạt (Batch Paste)
+    const reparseBatchFromTextarea = () => {
+      batchState.rows = parseBatchPasteText(batchState.rawText, draft.date, {
+        defaultTenda: batchState.defaultTenda,
+        autoCombineEmptyTruck: batchState.autoCombineEmptyTruck,
+      });
+      renderBatchPreview();
+    };
+    on("#sjBatchInput", "input", (e) => {
+      batchState.rawText = e.target.value;
+      reparseBatchFromTextarea();
+    });
+    on("#sjBatchDefaultTenda", "change", (e) => {
+      batchState.defaultTenda = e.target.checked;
+      batchState.rows.forEach((r) => (r.tendaOn = batchState.defaultTenda));
+      renderBatchPreview();
+    });
+    on("#sjBatchAutoCombine", "change", (e) => {
+      batchState.autoCombineEmptyTruck = e.target.checked;
+      if (batchState.rawText.trim()) reparseBatchFromTextarea();
+    });
+    on("#sjBatchDeductLunch", "change", (e) => {
+      batchState.deductLunch = e.target.checked;
+      renderBatchPreview();
+    });
+    bindClick("#sjBatchAddRow", () => {
+      batchState.rows.push({
+        id: "br_" + Date.now() + "_" + Math.random().toString(36).slice(2, 5),
+        date: normalizeDateLabel(draft.date) || formatShortDate(todayIso()),
+        ref: "",
+        shipment: "",
+        booking: "",
+        contNo: "",
+        truckCode: "8T",
+        truckInputRaw: "8T",
+        volume: "",
+        inTime: "",
+        outTime: "",
+        combineWithPrev: false,
+        tendaOn: batchState.defaultTenda,
+        tollFee: 0,
+        note: "",
+      });
+      renderBatchPreview();
+    });
+    bindClick("#sjBatchClear", () => {
+      batchState.rawText = "";
+      batchState.rows = [];
+      if ($("#sjBatchInput")) $("#sjBatchInput").value = "";
+      renderBatchPreview();
+    });
+
+    on("#sjBatchPreviewArea", "input", (e) => {
+      const tr = e.target.closest("tr[data-br-idx]");
+      if (!tr) return;
+      const idx = +tr.dataset.brIdx;
+      const row = batchState.rows[idx];
+      const field = e.target.dataset.brField;
+      if (!row || !field) return;
+      if (field === "tollFee") {
+        row.tollFee = Math.max(0, parseFloat(e.target.value) || 0);
+      } else if (field === "volume") {
+        row.volume = e.target.value;
+        const autoFcl = detectFclCodeFromToken(row.volume);
+        if (autoFcl) row.truckCode = autoFcl;
+      } else {
+        row[field] = e.target.value;
+      }
+      // Cập nhật lại badge summary không làm mất focus input đang gõ
+      const valRes = validateBatchRows(batchState.rows, sjState.trips);
+      const sumBadge = $("#sjBatchPreviewArea .sj-b-pill.ok");
+      if (sumBadge) sumBadge.innerHTML = `✓ ${valRes.tripCount} chuyến (${batchState.rows.length} dòng) · Dự kiến: <b>${fmt(valRes.previewTotal)} đ</b>`;
+      const commitBtn = $("#sjBatchCommitBtn");
+      if (commitBtn) {
+        commitBtn.disabled = valRes.tripCount === 0;
+        commitBtn.textContent = `+ Thêm ${valRes.tripCount} chuyến vào bảng kê`;
+      }
+    });
+    on("#sjBatchPreviewArea", "change", (e) => {
+      const tr = e.target.closest("tr[data-br-idx]");
+      if (!tr) return;
+      const idx = +tr.dataset.brIdx;
+      const row = batchState.rows[idx];
+      const field = e.target.dataset.brField;
+      if (!row || !field) return;
+      if (e.target.type === "checkbox") {
+        row[field] = e.target.checked;
+        renderBatchPreview();
+      } else if (field === "truckCode") {
+        row.truckCode = e.target.value;
+        const veh = getVehicle(row.truckCode);
+        if (veh.isFcl && !row.volume) row.volume = veh.defaultVol;
+        renderBatchPreview();
+      } else if (field === "date") {
+        row.date = normalizeDateLabel(row.date) || row.date;
+        renderBatchPreview();
+      }
+    });
+    on("#sjBatchPreviewArea", "click", (e) => {
+      const delBtn = e.target.closest("[data-br-del]");
+      if (delBtn) {
+        batchState.rows.splice(+delBtn.dataset.brDel, 1);
+        renderBatchPreview();
+        return;
+      }
+      if (e.target.closest("#sjBatchCommitBtn")) {
+        const valRes = validateBatchRows(batchState.rows, sjState.trips);
+        const validRows = batchState.rows.filter((_, idx) => !valRes.rowFlags[idx]?.error);
+        if (!validRows.length) return toast("Chưa có dòng hợp lệ để thêm.");
+        const newTrips = batchRowsToTrips(validRows, { deductLunch: batchState.deductLunch });
+        pushUndoSnapshot(`nhập hàng loạt ${newTrips.length} chuyến`);
+        sjState.trips.push(...newTrips);
+        sjState.trips = sortTripsChronologically(sjState.trips);
+        batchState.rawText = "";
+        batchState.rows = [];
+        if ($("#sjBatchInput")) $("#sjBatchInput").value = "";
+        saveState();
+        renderSunjune();
+        toast(`Đã thêm ${newTrips.length} chuyến vào bảng kê (tự sắp xếp đúng thứ tự ngày).`);
+      }
     });
 
     // Khối 2: Chi phí phát sinh
@@ -1859,19 +3500,22 @@
     });
 
     bindClick("#sjResetForm", () => {
+      const keepDate = draft?.date || formatShortDate(todayIso());
       editingTripId = null;
       manualLocks = { extraTrucks: false, waitHours: false, overnightCount: false, note: false };
       draft = createEmptyDraft();
+      draft.date = keepDate;
       syncDraftToForm();
     });
 
     bindClick("#sjSaveTripBtn", saveDraftTrip);
+    bindClick("#sjUndoBtn", undoLastAction);
     on("#sjSearch", "input", (e) => {
       searchQuery = e.target.value;
       renderSunjune();
     });
 
-    // Sửa trực tiếp Misa trên bảng xem trước & thao tác dòng
+    // Sửa trực tiếp Misa trên bảng xem trước & thao tác dòng (bao gồm Đổi ngày tại chỗ)
     on("#sjPreview", "input", (e) => {
       const cell = e.target.closest("[data-misa-trip]");
       if (!cell) return;
@@ -1897,10 +3541,57 @@
       if (cell && e.key === "Enter") {
         e.preventDefault();
         cell.blur();
+        return;
+      }
+      const dateInp = e.target.closest("[data-sj-date-inp]");
+      if (dateInp && e.key === "Enter") {
+        e.preventDefault();
+        const saveBtn = $("#sjPreview")?.querySelector(`[data-sj-date-save="${dateInp.dataset.sjDateInp}"]`);
+        saveBtn?.click();
+      } else if (dateInp && e.key === "Escape") {
+        inlineDateEditTripId = null;
+        renderSunjune();
       }
     });
 
     on("#sjPreview", "click", (e) => {
+      const moveBtn = e.target.closest("[data-sj-move-date]");
+      if (moveBtn) {
+        inlineDateEditTripId = moveBtn.dataset.sjMoveDate;
+        renderSunjune();
+        const inp = $("#sjPreview")?.querySelector(`[data-sj-date-inp="${inlineDateEditTripId}"]`);
+        inp?.focus();
+        inp?.select();
+        return;
+      }
+      const saveDateBtn = e.target.closest("[data-sj-date-save]");
+      if (saveDateBtn) {
+        const id = saveDateBtn.dataset.sjDateSave;
+        const inp = $("#sjPreview")?.querySelector(`[data-sj-date-inp="${id}"]`);
+        const newRaw = inp?.value || "";
+        const normD = normalizeDateLabel(newRaw);
+        if (!parseDateInfo(normD)) {
+          toast("Ngày mới không hợp lệ (VD: 13.NOV hoặc 13/11).");
+          return;
+        }
+        const found = sjState.trips.find((t) => t.id === id);
+        if (found) {
+          const oldD = normalizeDateLabel(found.date);
+          pushUndoSnapshot(`đổi ngày ${oldD} → ${normD}`);
+          found.date = normD;
+          sjState.trips = sortTripsChronologically(sjState.trips);
+          inlineDateEditTripId = null;
+          saveState();
+          renderSunjune();
+          toast(`Đã chuyển chuyến từ ${oldD} sang ngày ${normD}.`);
+        }
+        return;
+      }
+      if (e.target.closest("[data-sj-date-cancel]")) {
+        inlineDateEditTripId = null;
+        renderSunjune();
+        return;
+      }
       const editBtn = e.target.closest("[data-sj-edit]");
       if (editBtn) {
         const found = sjState.trips.find((t) => t.id === editBtn.dataset.sjEdit);
@@ -1908,6 +3599,8 @@
         editingTripId = found.id;
         draft = JSON.parse(JSON.stringify(found));
         manualLocks = { extraTrucks: true, waitHours: true, overnightCount: true, note: true };
+        entryMode = "form";
+        updateEntryModeUi();
         syncDraftToForm();
         $("#vSunjune")?.scrollIntoView({ behavior: "smooth", block: "start" });
         return;
@@ -1916,6 +3609,7 @@
       if (dupBtn) {
         const found = sjState.trips.find((t) => t.id === dupBtn.dataset.sjDup);
         if (!found) return;
+        pushUndoSnapshot("nhân bản chuyến");
         const copy = JSON.parse(JSON.stringify(found));
         copy.id = "sj_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6);
         const idx = sjState.trips.findIndex((t) => t.id === found.id);
@@ -1928,6 +3622,7 @@
       const delBtn = e.target.closest("[data-sj-del]");
       if (delBtn) {
         const id = delBtn.dataset.sjDel;
+        pushUndoSnapshot("xoá chuyến");
         sjState.trips = sjState.trips.filter((t) => t.id !== id);
         if (editingTripId === id) {
           editingTripId = null;
@@ -1936,7 +3631,7 @@
         }
         saveState();
         renderSunjune();
-        toast("Đã xoá chuyến.");
+        toast("Đã xoá chuyến (có thể bấm Hoàn tác nếu lỡ tay).");
       }
     });
 
@@ -1952,7 +3647,7 @@
       if (!list.length) return toast("Chưa có dữ liệu bảng kê để xuất Excel.");
       try {
         const buf = await buildSunjuneXlsxBuffer(list);
-        const file = `${safeFileName(sjState.title)}.xlsx`;
+        const file = `${autoExportFileName(list)}.xlsx`;
         downloadBuffer(file, buf);
         toast(`Đã xuất ${file}`);
       } catch (err) {
@@ -1964,8 +3659,14 @@
   function initSunjune() {
     loadState();
     draft = createEmptyDraft();
+    // Nếu bảng kê đã có sẵn chuyến, đặt ngày làm việc mặc định theo ngày mới nhất trong bảng kê
+    if (sjState.trips.length) {
+      const lastDate = normalizeDateLabel(sjState.trips[sjState.trips.length - 1].date);
+      if (lastDate) draft.date = lastDate;
+    }
     renderWorkspaceShell();
     bindEvents();
+    updateEntryModeUi();
     syncDraftToForm();
     renderSunjune();
   }
@@ -1986,8 +3687,21 @@
       buildStatementHtml,
       parseDateInfo,
       normalizeDateLabel,
+      shiftShortDate,
       sortTripsChronologically,
       groupTripsByDate,
+      resolveVehicleCode,
+      splitTruckTokens,
+      parseBatchPasteText,
+      validateBatchRows,
+      batchRowsToTrips,
+      auditStatementTrips,
+      parseSunjuneXlsxArrayBuffer,
+      autoExportFileName,
+      saveCurrentToArchive,
+      openArchiveById,
+      buildJsonBackupPayload,
+      restoreFromJsonPayload,
       buildAutoNote,
       autoSheetName,
       safeSheetName,
