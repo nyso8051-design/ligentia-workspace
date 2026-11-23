@@ -173,8 +173,12 @@
   let draft = null;
   let manualLocks = { extraTrucks: false, waitHours: false, overnightCount: false, note: false };
   let searchQuery = "";
-  let showTariffDrawer = false;
-  let showArchiveDrawer = false;
+  let activeSubPage = "work"; // "work" | "archive" | "tariff"
+  let showQuickMenu = false;
+  let auditExpanded = false;
+  let tariffSearchQuery = "";
+  let archiveFilter = "all"; // "all" | "manual" | "auto"
+  let highlightTripId = null;
   let entryMode = "form"; // "form" | "batch"
   let batchState = {
     rawText: "",
@@ -986,9 +990,11 @@
       trips: sortTripsChronologically(JSON.parse(JSON.stringify(st.trips || []))),
     };
     saveState();
+    activeSubPage = "work";
+    showQuickMenu = false;
     syncHeaderInputs();
+    updateSubPageUi();
     renderSunjune();
-    renderArchiveDrawer();
     toast(`Đã mở bảng kê "${found.name}" (${sjState.trips.length} chuyến).`);
     return true;
   }
@@ -1568,38 +1574,79 @@
 
   function auditStatementTrips(tripsList) {
     const warnings = [];
+    const issues = [];
+    const flaggedTripIds = new Set();
     const seenConts = new Map();
     const seenLclBks = new Map();
-    let missingDateCount = 0;
-    let zeroFeeCount = 0;
+
+    const addIssue = (type, badge, trip, code, message) => {
+      const dLabel = normalizeDateLabel(trip.date) || "Chưa có ngày";
+      issues.push({
+        type,
+        badge,
+        date: dLabel,
+        code: code || "",
+        message,
+        tripId: trip.id || "",
+      });
+      if (trip.id) flaggedTripIds.add(trip.id);
+    };
 
     (tripsList || []).forEach((t) => {
       const dLabel = normalizeDateLabel(t.date);
-      if (!parseDateInfo(t.date)) missingDateCount++;
       const det = calcTripDetails(t);
-      if (det.tripTotal === 0) zeroFeeCount++;
+      const firstRow = det.expanded.rows[0] || {};
+      const mainCode = firstRow.booking || firstRow.contNo || firstRow.ref || "(Chưa có mã)";
+
+      if (!parseDateInfo(t.date)) {
+        const msg = `Chuyến ${mainCode} chưa có ngày hợp lệ ("${t.date || ""}")`;
+        warnings.push(msg);
+        addIssue("missing_date", "Sai / thiếu ngày", t, mainCode, msg);
+      }
+
+      if (det.tripTotal === 0) {
+        const msg = `Tổng trả = 0 đ (cần rà lại Tenda / chi phí)`;
+        warnings.push(`${dLabel || "?"} · ${mainCode}: ${msg}`);
+        addIssue("zero_fee", "Tổng trả 0 đ", t, mainCode, msg);
+      }
+
       det.expanded.rows.forEach((r) => {
+        const hasIn = !!String(r.inTime || "").trim();
+        const hasOut = !!String(r.outTime || "").trim();
+        if (hasIn !== hasOut) {
+          const code = r.booking || r.contNo || mainCode;
+          const msg = hasIn ? `Có giờ In (${r.inTime}) nhưng thiếu giờ Out` : `Có giờ Out (${r.outTime}) nhưng thiếu giờ In`;
+          warnings.push(`${dLabel || "?"} · ${code}: ${msg}`);
+          addIssue("time_incomplete", "Thiếu giờ In/Out", t, code, msg);
+        }
+
         if (r.contNo) {
           const k = r.contNo.toUpperCase();
           if (seenConts.has(k)) {
-            warnings.push(`Trùng Cont ${k} (${seenConts.get(k)} & ${dLabel || "?"})`);
+            const prev = seenConts.get(k);
+            const msg = `Trùng Cont ${k} (đã xuất hiện ở ngày ${prev.date})`;
+            warnings.push(`Trùng Cont ${k} (${prev.date} & ${dLabel || "?"})`);
+            addIssue("dup_cont", "Trùng Cont", t, k, msg);
+            if (prev.tripId) flaggedTripIds.add(prev.tripId);
           } else {
-            seenConts.set(k, dLabel || "?");
+            seenConts.set(k, { date: dLabel || "?", tripId: t.id || "" });
           }
         } else if (r.booking) {
           const k = r.booking.toUpperCase();
           if (seenLclBks.has(k)) {
-            warnings.push(`Trùng Booking ${k} (${seenLclBks.get(k)} & ${dLabel || "?"})`);
+            const prev = seenLclBks.get(k);
+            const msg = `Trùng Booking ${k} (đã xuất hiện ở ngày ${prev.date})`;
+            warnings.push(`Trùng Booking ${k} (${prev.date} & ${dLabel || "?"})`);
+            addIssue("dup_booking", "Trùng Booking", t, k, msg);
+            if (prev.tripId) flaggedTripIds.add(prev.tripId);
           } else {
-            seenLclBks.set(k, dLabel || "?");
+            seenLclBks.set(k, { date: dLabel || "?", tripId: t.id || "" });
           }
         }
       });
     });
 
-    if (missingDateCount > 0) warnings.unshift(`${missingDateCount} chuyến chưa có ngày hợp lệ`);
-    if (zeroFeeCount > 0) warnings.push(`${zeroFeeCount} chuyến có Tổng trả = 0 đ (cần rà lại)`);
-    return { warnings, ok: warnings.length === 0 };
+    return { warnings, issues, flaggedTripIds, ok: issues.length === 0 };
   }
 
   /* ---------- HTML Preview & Print Sheet (Đúng 18 cột & Dòng Date ngang theo thứ tự ngày) ---------- */
@@ -1619,14 +1666,14 @@
     return groups.sort((a, b) => a.sortKey - b.sortKey || a.order - b.order);
   }
 
-  function buildStatementHtml(tripsList, forPrint = false) {
+  function buildStatementHtml(tripsList, forPrint = false, flaggedIds = null) {
     const sum = calcStatementSummary(tripsList);
     const groups = groupTripsByDate(sum.detailed);
     const totalCols = forPrint ? 18 : 19;
 
     let bodyHtml = "";
     if (!groups.length) {
-      bodyHtml = `<tr><td colspan="${totalCols}" style="text-align:center;color:#64748b;padding:26px;">Chưa có chuyến phát sinh nào. Hãy nhập thông tin bên trên hoặc bấm <b>Nạp ví dụ mẫu</b>.</td></tr>`;
+      bodyHtml = `<tr><td colspan="${totalCols}" style="text-align:center;color:#64748b;padding:32px 16px;">Chưa có chuyến phát sinh nào. Hãy nhập thông tin ở khu vực phía trên hoặc mở <b>Cài đặt kỳ ▾ → Nạp ví dụ mẫu</b>.</td></tr>`;
     } else {
       bodyHtml = groups
         .map((grp) => {
@@ -1638,6 +1685,8 @@
               const rows = expanded.rows;
               const n = rows.length;
               const span = n > 1 ? ` rowspan="${n}"` : "";
+              const isFlagged = !forPrint && flaggedIds && flaggedIds.has(trip.id);
+              const isHighlighted = !forPrint && highlightTripId && highlightTripId === trip.id;
 
               return rows
                 .map((r, idx) => {
@@ -1726,7 +1775,16 @@
                     );
                   }
 
-                  return `<tr>${cells.join("")}</tr>`;
+                  const rowCls = [
+                    isFlagged ? "sj-row-flagged" : "",
+                    isHighlighted ? "sj-row-highlight" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ");
+                  const rowAttrs = !forPrint
+                    ? `${idx === 0 ? ` data-trip-id="${esc(trip.id)}"` : ""}${rowCls ? ` class="${rowCls}"` : ""}`
+                    : "";
+                  return `<tr${rowAttrs}>${cells.join("")}</tr>`;
                 })
                 .join("");
             })
@@ -2129,268 +2187,333 @@
 
     root.innerHTML = `
       <div class="sj-shell">
-        <!-- Thanh trên: Tiêu đề, Sheet, VAT, Kho lưu & Tariff -->
-        <div class="sj-top-card">
-          <div class="sj-top-bar">
-            <div class="sj-title-group">
-              <input id="sjTitle" class="sj-title-input" type="text" value="${esc(sjState.title)}" placeholder="VD: BẢNG TỔNG HỢP PHÁT SINH" aria-label="Tiêu đề trong bảng kê">
-              <input id="sjSheetName" class="sj-sheet-input" type="text" value="${esc(sjState.sheetName)}" placeholder="Sheet: ${esc(autoSheetName(sjState.trips))}" aria-label="Tên sheet Excel" title="Tên sheet trong file Excel (để trống tự lấy ngày đầu – cuối)">
-              <div class="sj-vat-inline">
-                <label class="check-inline">
-                  <input id="sjVatOn" type="checkbox" ${sjState.vatOn ? "checked" : ""}>
-                  <span>VAT</span>
+        <!-- Thanh điều hướng phụ tối giản kiểu Nike: tách rành mạch Làm bảng kê · Bảng kê đã lưu · Bảng giá Tariff + Cài đặt kỳ -->
+        <div class="sj-subnav-wrap">
+          <div class="sj-subnav">
+            <nav class="sj-subnav-links" aria-label="Phân khu Bảng kê Sunjune">
+              <button type="button" class="sj-subnav-link on" data-sj-page="work">Làm bảng kê</button>
+              <button type="button" class="sj-subnav-link" data-sj-page="archive">
+                Bảng kê đã lưu <span id="sjNavArchCount" class="sj-nav-count">${sjArchives.length}</span>
+              </button>
+              <button type="button" class="sj-subnav-link" data-sj-page="tariff">Bảng giá Tariff</button>
+            </nav>
+            <div class="sj-subnav-utils">
+              <button type="button" class="sj-util-trigger" id="sjToggleQuickMenu" aria-expanded="false">
+                <span id="sjQuickMetaLabel">Cài đặt kỳ · SUNJUNE · VAT 8%</span>
+                <span class="sj-caret">▾</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Mega-panel sổ ngang gọn gàng cho Cài đặt kỳ & Tiện ích (không bày bừa trên màn hình chính) -->
+          <div id="sjQuickMenu" class="sj-mega-panel" hidden>
+            <div class="sj-mega-grid">
+              <div class="sj-mega-col">
+                <div class="sj-mega-title">Thông tin bảng kê</div>
+                <label class="sj-field">
+                  <span>Tiêu đề hiển thị trên bảng kê</span>
+                  <input id="sjTitle" type="text" value="${esc(sjState.title)}" placeholder="VD: BẢNG TỔNG HỢP PHÁT SINH">
                 </label>
-                <input id="sjVatRate" type="number" min="0" max="100" step="0.5" value="${esc(sjState.vatRate)}">
-                <span>%</span>
+                <label class="sj-field">
+                  <span>Tên Sheet Excel (để trống tự lấy ngày đầu – cuối)</span>
+                  <input id="sjSheetName" type="text" value="${esc(sjState.sheetName)}" placeholder="Sheet: ${esc(autoSheetName(sjState.trips))}">
+                </label>
               </div>
-            </div>
-            <div class="sj-top-btns">
-              <button type="button" class="btn btn-sm sj-btn-save-arch" id="sjSaveArchiveBtn" title="Lưu bảng kê hiện tại vào kho nhiều kỳ">Lưu bảng kê</button>
-              <button type="button" class="btn btn-sm btn-ghost" id="sjToggleArchiveBtn">Bảng kê đã lưu (${sjArchives.length})</button>
-              <button type="button" class="btn btn-sm btn-ghost" id="sjToggleTariff">Bảng giá Tariff</button>
-              <button type="button" class="btn btn-sm btn-ghost" id="sjLoadSample">Nạp ví dụ mẫu</button>
-              <button type="button" class="btn btn-sm btn-ghost" id="sjClearAll">Xoá bảng kê</button>
-              <input id="sjJsonImportFile" type="file" accept=".json,application/json" hidden>
-              <input id="sjXlsxImportFile" type="file" accept=".xlsx,.xls" hidden>
-            </div>
-          </div>
-          <div id="sjArchiveDrawer" class="sj-archive-drawer" hidden></div>
-          <div id="sjTariffDrawer" class="sj-tariff-drawer" hidden></div>
-          <div id="sjKpis" class="sj-kpis"></div>
-        </div>
 
-        <!-- Khối 1: Thanh Ngày đang làm việc + Chuyển đổi 2 chế độ nhập -->
-        <div class="sj-editor-card">
-          <div class="sj-editor-head">
-            <div class="sj-editor-title">
-              <strong id="sjFormModeTitle">Thêm chuyến phát sinh</strong>
-              <span id="sjModeBadge" class="sj-pill">Mới</span>
-              <span id="sjDetectHint" class="sj-detect-hint"></span>
-            </div>
-            <div class="sj-head-right">
-              <div class="sj-mode-switch" role="tablist" aria-label="Chế độ nhập liệu">
-                <button type="button" class="sj-mode-btn on" data-sj-mode="form">Nhập 1 chuyến / Combine</button>
-                <button type="button" class="sj-mode-btn" data-sj-mode="batch">Nhập hàng loạt (Dán Excel)</button>
-              </div>
-              <button type="button" class="btn btn-sm btn-ghost" id="sjResetForm">Làm mới form</button>
-            </div>
-          </div>
-
-          <!-- Thanh Ngày nổi bật chống nhập nhầm ngày -->
-          <div class="sj-date-bar">
-            <div class="sj-date-bar-main">
-              <span class="sj-date-bar-lbl">Ngày đang nhập:</span>
-              <div class="sj-date-stepper">
-                <button type="button" class="sj-step-btn" id="sjDatePrev" title="Lùi 1 ngày">◀</button>
-                <input id="sjDate" class="sj-date-hero-inp" type="text" placeholder="VD: 12.NOV hoặc 12/11" aria-label="Ngày đang làm việc">
-                <input id="sjDatePicker" class="sj-date-picker-native" type="date" aria-label="Chọn ngày từ lịch" title="Chọn nhanh từ lịch">
-                <button type="button" class="sj-step-btn" id="sjDateNext" title="Tăng 1 ngày">▶</button>
-                <button type="button" class="sj-step-btn sj-today-btn" id="sjDateToday">Hôm nay</button>
-              </div>
-              <span id="sjDateBarStatus" class="sj-date-bar-status"></span>
-            </div>
-            <div id="sjDateChips" class="sj-date-chips"></div>
-          </div>
-
-          <!-- Chế độ 1: Form chi tiết (hỗ trợ cả nhiều loại xe / FCL+LCL lẫn nhau) -->
-          <div id="sjFormWrap">
-            <div class="sj-form-grid-v2">
-              <label class="sj-field">
-                <span>Booking Ref</span>
-                <textarea id="sjBookingRefs" rows="1" class="sj-multi" placeholder="VD: SE1809260288"></textarea>
-              </label>
-              <label class="sj-field">
-                <span>Shipment</span>
-                <textarea id="sjShipments" rows="1" class="sj-multi" placeholder="VD: S02315494"></textarea>
-              </label>
-              <label class="sj-field">
-                <span>Số Booking</span>
-                <textarea id="sjBookings" rows="1" class="sj-multi" placeholder="VD: WAL076N05527HN0 WAL076N05528HN0"></textarea>
-              </label>
-              <label class="sj-field">
-                <span>Số Cont</span>
-                <textarea id="sjConts" rows="1" class="sj-multi" placeholder="VD: FSCU5960847"></textarea>
-              </label>
-
-              <div class="sj-field">
-                <span>Type of Truck</span>
-                <div class="sj-truck-combo">
-                  <input id="sjTruckCode" type="text" class="sj-multi-inline" placeholder="VD: 8T · hoặc 5T 1.25T 40HC" aria-label="Type of Truck">
-                  <select id="sjTruckQuick" class="sj-truck-quick" aria-label="Chọn nhanh loại xe" title="Chọn nhanh 1 loại xe / Cont">
-                    <option value="">Chọn ▾</option>
-                    ${buildVehicleOptionsHtml("")}
-                  </select>
+              <div class="sj-mega-col">
+                <div class="sj-mega-title">Thuế VAT & Biểu giá</div>
+                <div class="sj-mega-vat-row">
+                  <label class="check-inline">
+                    <input id="sjVatOn" type="checkbox" ${sjState.vatOn ? "checked" : ""}>
+                    <span>Áp dụng thuế GTGT (VAT)</span>
+                  </label>
+                  <div class="sj-mega-rate">
+                    <input id="sjVatRate" type="number" min="0" max="100" step="0.5" value="${esc(sjState.vatRate)}">
+                    <span>%</span>
+                  </div>
+                </div>
+                <div class="sj-mega-factory-box">
+                  <span class="sj-mega-hint">Nhà máy Tariff mặc định: <b id="sjMegaFactoryName">${esc(getTariff(sjState.defaultFactory).local)}</b></span>
+                  <button type="button" class="sj-mega-link" id="sjQuickGoTariff">Mở trang Bảng giá Tariff →</button>
                 </div>
               </div>
-              <label class="sj-field">
-                <span>Volume</span>
-                <textarea id="sjVolumes" rows="1" class="sj-multi" placeholder="VD: 5.571 4.414 hoặc 40GP 40HC"></textarea>
-              </label>
-              <label class="sj-field">
-                <span>Giờ vào (In)</span>
-                <input id="sjInTimes" type="text" placeholder="VD: 08:19">
-              </label>
-              <label class="sj-field">
-                <span>Giờ ra (Out)</span>
-                <input id="sjOutTimes" type="text" placeholder="VD: 16:40">
-              </label>
 
-              <div class="sj-check-row sj-span-4">
-                <label class="check-inline">
-                  <input id="sjNextDay" type="checkbox">
-                  <span>Ra ngày hôm sau</span>
-                </label>
-                <label class="check-inline">
-                  <input id="sjDeductLunch" type="checkbox" checked>
-                  <span>Trừ nghỉ trưa (12h–13h)</span>
-                </label>
-                <span class="sj-form-tip">Mẹo: Gõ nhiều loại xe cách dấu cách (VD: <code>5T 1.25T 40HC</code>) hoặc dán cỡ Cont ở <code>Volume</code> (<code>40GP 40HC</code>) để tách từng chuyến tự động.</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Chế độ 2: Nhập nhanh hàng loạt (Dán nhiều dòng từ Excel nhà xe + Bảng kiểm soát) -->
-          <div id="sjBatchWrap" hidden>
-            <div class="sj-batch-top">
-              <label class="sj-field sj-batch-paste-box">
-                <span>Dán trực tiếp nhiều dòng từ Excel (hỗ trợ lẫn FCL & LCL khác loại xe · cột: Booking Ref | Shipment | Booking | Cont No. | Type of Truck | Volume | In | Out)</span>
-                <textarea id="sjBatchInput" rows="4" class="sj-multi" placeholder="Copy các dòng từ bảng kê nhà xe (Excel) rồi nhấn Cmd/Ctrl+V vào đây... (có thể có thêm cột Ngày ở đầu hoặc dòng Ngày như 12.NOV)"></textarea>
-              </label>
-              <div class="sj-batch-opts">
-                <label class="check-inline">
-                  <input id="sjBatchDefaultTenda" type="checkbox" checked>
-                  <span>Mặc định bật Tenda (1tr)</span>
-                </label>
-                <label class="check-inline">
-                  <input id="sjBatchAutoCombine" type="checkbox" checked>
-                  <span>Tự gộp Combine khi dòng dưới trống Type of Truck</span>
-                </label>
-                <label class="check-inline">
-                  <input id="sjBatchDeductLunch" type="checkbox" checked>
-                  <span>Trừ nghỉ trưa (12h–13h)</span>
-                </label>
-                <div class="sj-batch-mini-acts">
-                  <button type="button" class="btn btn-sm btn-ghost" id="sjBatchAddRow">+ Thêm dòng trống</button>
-                  <button type="button" class="btn btn-sm btn-ghost" id="sjBatchClear">Xoá nháp</button>
+              <div class="sj-mega-col">
+                <div class="sj-mega-title">Sao lưu & Dữ liệu nhanh</div>
+                <div class="sj-mega-actions">
+                  <button type="button" class="sj-mega-link" id="sjQuickImportXlsx">Nạp lại từ file Excel (.xlsx)</button>
+                  <button type="button" class="sj-mega-link" id="sjQuickExportJson">Xuất file sao lưu (.json)</button>
+                  <button type="button" class="sj-mega-link" id="sjQuickImportJson">Khôi phục từ file (.json)</button>
+                  <button type="button" class="sj-mega-link" id="sjLoadSample">Nạp bộ ví dụ mẫu</button>
+                  <button type="button" class="sj-mega-link danger" id="sjClearAll">Xoá bảng kê đang làm (tự sao lưu)</button>
                 </div>
               </div>
             </div>
-            <div id="sjBatchPreviewArea"></div>
           </div>
+
+          <input id="sjJsonImportFile" type="file" accept=".json,application/json" hidden>
+          <input id="sjXlsxImportFile" type="file" accept=".xlsx,.xls" hidden>
         </div>
 
-        <!-- Khối 2: Chi phí phát sinh (hiện khi ở chế độ Form) -->
-        <div class="sj-editor-card" id="sjFeesCard">
-          <div class="sj-editor-head">
-            <div class="sj-editor-title">
-              <strong>Chi phí phát sinh</strong>
-              <span id="sjCalcExplain" class="sj-calc-summary"></span>
-            </div>
-            <button type="button" class="link-btn" id="sjRecalcAuto">Tính lại theo giờ</button>
-          </div>
+        <!-- ==================== TRANG CON 1: LÀM BẢNG KÊ (2 KHU VỰC RÀNH MẠCH) ==================== -->
+        <div id="sjPageWork" class="sj-subpage">
+          <!-- Dải chỉ số tổng kết 1 dòng tinh giản -->
+          <div id="sjKpis" class="sj-summary-strip"></div>
 
-          <div class="sj-fees-grid">
-            <div class="sj-fee-item">
-              <div class="sj-field">
-                <span>Tenda</span>
-                <label class="sj-tenda-toggle">
-                  <input id="sjTendaOn" type="checkbox" checked>
-                  <span>Áp dụng Tenda</span>
-                </label>
+          <!-- KHU VỰC 01: NHẬP PHÁT SINH (Gộp liền mạch Thông tin chuyến + Chi phí phát sinh) -->
+          <section class="sj-card sj-composer">
+            <div class="sj-card-head">
+              <div class="sj-section-id">
+                <span class="sj-step-num">01</span>
+                <strong id="sjFormModeTitle">Nhập chuyến phát sinh</strong>
+                <span id="sjModeBadge" class="sj-pill">Mới</span>
+                <span id="sjDetectHint" class="sj-detect-hint"></span>
               </div>
-              <small id="sjTendaAmt" class="sj-fee-amt">1,000,000 đ</small>
+              <div class="sj-head-right">
+                <div class="sj-mode-switch" role="tablist" aria-label="Chế độ nhập liệu">
+                  <button type="button" class="sj-mode-btn on" data-sj-mode="form">Nhập từng chuyến</button>
+                  <button type="button" class="sj-mode-btn" data-sj-mode="batch">Dán từ Excel</button>
+                </div>
+                <button type="button" class="sj-quiet-btn" id="sjResetForm">Làm mới</button>
+              </div>
             </div>
 
-            <div class="sj-fee-item">
-              <label class="sj-field">
-                <span>Phát sinh chuyến (4h = 1 Truck)</span>
-                <input id="sjExtraTrucks" type="number" min="0" max="10" step="1" value="0">
-              </label>
-              <small id="sjExtraTruckAmt" class="sj-fee-amt">0 đ</small>
+            <!-- Thanh chọn Ngày đang làm việc (tinh gọn, rõ ràng, chống nhầm ngày) -->
+            <div class="sj-date-bar">
+              <div class="sj-date-bar-main">
+                <span class="sj-date-bar-lbl">Ngày đang nhập</span>
+                <div class="sj-date-stepper">
+                  <button type="button" class="sj-step-btn" id="sjDatePrev" title="Lùi 1 ngày">◀</button>
+                  <input id="sjDate" class="sj-date-hero-inp" type="text" placeholder="12.NOV" aria-label="Ngày đang làm việc">
+                  <input id="sjDatePicker" class="sj-date-picker-native" type="date" aria-label="Chọn ngày từ lịch" title="Chọn nhanh từ lịch">
+                  <button type="button" class="sj-step-btn" id="sjDateNext" title="Tăng 1 ngày">▶</button>
+                  <button type="button" class="sj-step-btn sj-today-btn" id="sjDateToday">Hôm nay</button>
+                </div>
+                <span id="sjDateBarStatus" class="sj-date-bar-status"></span>
+              </div>
+              <div id="sjDateChips" class="sj-date-chips"></div>
             </div>
 
-            <div class="sj-fee-item">
-              <label class="sj-field">
-                <span>Huỷ Xe (1 – 5 Truck)</span>
-                <select id="sjCancelCount">
-                  <option value="0">Không</option>
-                  <option value="1">1 Truck</option>
-                  <option value="2">2 Truck</option>
-                  <option value="3">3 Truck</option>
-                  <option value="4">4 Truck</option>
-                  <option value="5">5 Truck</option>
-                </select>
-              </label>
-              <small id="sjCancelAmt" class="sj-fee-amt">0 đ</small>
-            </div>
+            <!-- Chế độ A: Form chi tiết (hỗ trợ nhiều loại xe / FCL+LCL lẫn nhau) -->
+            <div id="sjFormWrap" class="sj-composer-body">
+              <div class="sj-form-grid-v2">
+                <label class="sj-field">
+                  <span>Booking Ref</span>
+                  <textarea id="sjBookingRefs" rows="1" class="sj-multi" placeholder="VD: SE1809260288"></textarea>
+                </label>
+                <label class="sj-field">
+                  <span>Shipment</span>
+                  <textarea id="sjShipments" rows="1" class="sj-multi" placeholder="VD: S02315494"></textarea>
+                </label>
+                <label class="sj-field">
+                  <span>Số Booking</span>
+                  <textarea id="sjBookings" rows="1" class="sj-multi" placeholder="VD: WAL076N05527HN0"></textarea>
+                </label>
+                <label class="sj-field">
+                  <span>Số Cont</span>
+                  <textarea id="sjConts" rows="1" class="sj-multi" placeholder="VD: FSCU5960847"></textarea>
+                </label>
 
-            <div class="sj-fee-item">
-              <label class="sj-field">
-                <span>Giờ chờ (tự tính từ In/Out)</span>
-                <input id="sjWaitHours" type="number" min="0" step="0.5" value="0">
-              </label>
-              <small id="sjWaitAmt" class="sj-fee-amt">0 đ</small>
-            </div>
+                <div class="sj-field">
+                  <span>Type of Truck</span>
+                  <div class="sj-truck-combo">
+                    <input id="sjTruckCode" type="text" class="sj-multi-inline" placeholder="VD: 8T · hoặc 5T 1.25T 40HC" aria-label="Type of Truck">
+                    <select id="sjTruckQuick" class="sj-truck-quick" aria-label="Chọn nhanh loại xe" title="Chọn nhanh 1 loại xe / Cont">
+                      <option value="">Chọn ▾</option>
+                      ${buildVehicleOptionsHtml("")}
+                    </select>
+                  </div>
+                </div>
+                <label class="sj-field">
+                  <span>Volume</span>
+                  <textarea id="sjVolumes" rows="1" class="sj-multi" placeholder="VD: 5.571 hoặc 40GP 40HC"></textarea>
+                </label>
+                <label class="sj-field">
+                  <span>Giờ vào (In)</span>
+                  <input id="sjInTimes" type="text" placeholder="VD: 08:19">
+                </label>
+                <label class="sj-field">
+                  <span>Giờ ra (Out)</span>
+                  <input id="sjOutTimes" type="text" placeholder="VD: 16:40">
+                </label>
 
-            <div class="sj-fee-item">
-              <label class="sj-field">
-                <span>Lưu ca / Overnight (đêm)</span>
-                <input id="sjOvernightCount" type="number" min="0" max="10" step="1" value="0">
-              </label>
-              <small id="sjOvernightAmt" class="sj-fee-amt">0 đ</small>
-            </div>
-
-            <div class="sj-fee-item sj-shell-range">
-              <div class="sj-field">
-                <span>Gửi vỏ (Từ ngày → Đến ngày)</span>
-                <div class="sj-date-pair">
-                  <input id="sjShellFrom" type="date" aria-label="Gửi vỏ từ ngày">
-                  <span>→</span>
-                  <input id="sjShellTo" type="date" aria-label="Gửi vỏ đến ngày">
+                <div class="sj-check-row sj-span-4">
+                  <label class="check-inline">
+                    <input id="sjNextDay" type="checkbox">
+                    <span>Ra ngày hôm sau</span>
+                  </label>
+                  <label class="check-inline">
+                    <input id="sjDeductLunch" type="checkbox" checked>
+                    <span>Trừ nghỉ trưa (12h–13h)</span>
+                  </label>
+                  <span class="sj-form-tip">Gõ nhiều xe cách dấu cách (<code>5T 1.25T 40HC</code>) hoặc dán cỡ Cont ở <code>Volume</code> để tự tách chuyến.</span>
                 </div>
               </div>
-              <small id="sjShellAmt" class="sj-fee-amt">0 ngày · 0 đ</small>
             </div>
 
-            <div class="sj-fee-item">
-              <label class="sj-field">
-                <span>Cao tốc (VND)</span>
-                <input id="sjTollFee" type="number" min="0" step="1000" value="0">
-              </label>
-              <small id="sjTollAmt" class="sj-fee-amt">0 đ</small>
-            </div>
-          </div>
+            <!-- Chi phí phát sinh (liền khối ngay trong khu 01, phân tách bằng đường kẻ mảnh) -->
+            <div id="sjFeesCard" class="sj-fees-section">
+              <div class="sj-subhead">
+                <div class="sj-subhead-left">
+                  <span class="sj-subhead-title">Chi phí phát sinh</span>
+                  <span id="sjCalcExplain" class="sj-calc-summary"></span>
+                </div>
+                <button type="button" class="link-btn" id="sjRecalcAuto">Tính lại theo giờ</button>
+              </div>
 
-          <div class="sj-note-row">
-            <label class="sj-field sj-note-field">
-              <span>NOTE (tự động tổng hợp · không trùng giờ vào/ra)</span>
-              <input id="sjNote" type="text" placeholder="VD: Tenda + 2 Giờ chờ + 217K Cao tốc">
-            </label>
-            <div class="sj-draft-total">
-              <small>Tổng chuyến (chưa VAT)</small>
-              <strong id="sjDraftTotal">0 đ</strong>
+              <div class="sj-fees-grid">
+                <div class="sj-fee-item">
+                  <div class="sj-field">
+                    <span>Tenda</span>
+                    <label class="sj-tenda-toggle">
+                      <input id="sjTendaOn" type="checkbox" checked>
+                      <span>Áp dụng Tenda</span>
+                    </label>
+                  </div>
+                  <small id="sjTendaAmt" class="sj-fee-amt">1,000,000 đ</small>
+                </div>
+
+                <div class="sj-fee-item">
+                  <label class="sj-field">
+                    <span>Phát sinh chuyến (4h = 1 Truck)</span>
+                    <input id="sjExtraTrucks" type="number" min="0" max="10" step="1" value="0">
+                  </label>
+                  <small id="sjExtraTruckAmt" class="sj-fee-amt">0 đ</small>
+                </div>
+
+                <div class="sj-fee-item">
+                  <label class="sj-field">
+                    <span>Huỷ Xe (1 – 5 Truck)</span>
+                    <select id="sjCancelCount">
+                      <option value="0">Không</option>
+                      <option value="1">1 Truck</option>
+                      <option value="2">2 Truck</option>
+                      <option value="3">3 Truck</option>
+                      <option value="4">4 Truck</option>
+                      <option value="5">5 Truck</option>
+                    </select>
+                  </label>
+                  <small id="sjCancelAmt" class="sj-fee-amt">0 đ</small>
+                </div>
+
+                <div class="sj-fee-item">
+                  <label class="sj-field">
+                    <span>Giờ chờ (tự tính từ In/Out)</span>
+                    <input id="sjWaitHours" type="number" min="0" step="0.5" value="0">
+                  </label>
+                  <small id="sjWaitAmt" class="sj-fee-amt">0 đ</small>
+                </div>
+
+                <div class="sj-fee-item">
+                  <label class="sj-field">
+                    <span>Lưu ca / Overnight (đêm)</span>
+                    <input id="sjOvernightCount" type="number" min="0" max="10" step="1" value="0">
+                  </label>
+                  <small id="sjOvernightAmt" class="sj-fee-amt">0 đ</small>
+                </div>
+
+                <div class="sj-fee-item sj-shell-range">
+                  <div class="sj-field">
+                    <span>Gửi vỏ (Từ ngày → Đến ngày)</span>
+                    <div class="sj-date-pair">
+                      <input id="sjShellFrom" type="date" aria-label="Gửi vỏ từ ngày">
+                      <span>→</span>
+                      <input id="sjShellTo" type="date" aria-label="Gửi vỏ đến ngày">
+                    </div>
+                  </div>
+                  <small id="sjShellAmt" class="sj-fee-amt">0 ngày · 0 đ</small>
+                </div>
+
+                <div class="sj-fee-item">
+                  <label class="sj-field">
+                    <span>Cao tốc (VND)</span>
+                    <input id="sjTollFee" type="number" min="0" step="1000" value="0">
+                  </label>
+                  <small id="sjTollAmt" class="sj-fee-amt">0 đ</small>
+                </div>
+              </div>
+
+              <div class="sj-composer-foot">
+                <label class="sj-field sj-note-field">
+                  <span>NOTE (tự động tổng hợp · không trùng giờ vào/ra)</span>
+                  <input id="sjNote" type="text" placeholder="VD: Tenda + 2 Giờ chờ + 217K Cao tốc">
+                </label>
+                <div class="sj-draft-total">
+                  <small>Tổng chuyến (chưa VAT)</small>
+                  <strong id="sjDraftTotal">0 đ</strong>
+                </div>
+                <div class="sj-submit-wrap">
+                  <button type="button" class="btn btn-primary sj-cta-main" id="sjSaveTripBtn">+ Thêm vào bảng kê</button>
+                </div>
+              </div>
             </div>
-            <div class="sj-submit-wrap">
-              <button type="button" class="btn btn-primary" id="sjSaveTripBtn">+ Thêm vào bảng kê</button>
+
+            <!-- Chế độ B: Dán hàng loạt từ Excel -->
+            <div id="sjBatchWrap" class="sj-composer-body" hidden>
+              <div class="sj-batch-top">
+                <label class="sj-field sj-batch-paste-box">
+                  <span>Dán nhiều dòng từ Excel (hỗ trợ lẫn FCL & LCL khác loại xe · cột: Booking Ref | Shipment | Booking | Cont No. | Type of Truck | Volume | In | Out)</span>
+                  <textarea id="sjBatchInput" rows="4" class="sj-multi" placeholder="Copy các dòng từ bảng kê nhà xe (Excel) rồi nhấn Cmd/Ctrl+V vào đây... (có thể kèm dòng Ngày như 12.NOV)"></textarea>
+                </label>
+                <div class="sj-batch-opts">
+                  <label class="check-inline">
+                    <input id="sjBatchDefaultTenda" type="checkbox" checked>
+                    <span>Mặc định bật Tenda (1tr)</span>
+                  </label>
+                  <label class="check-inline">
+                    <input id="sjBatchAutoCombine" type="checkbox" checked>
+                    <span>Tự gộp Combine khi dòng dưới trống loại xe</span>
+                  </label>
+                  <label class="check-inline">
+                    <input id="sjBatchDeductLunch" type="checkbox" checked>
+                    <span>Trừ nghỉ trưa (12h–13h)</span>
+                  </label>
+                  <div class="sj-batch-mini-acts">
+                    <button type="button" class="btn btn-sm btn-ghost" id="sjBatchAddRow">+ Thêm dòng trống</button>
+                    <button type="button" class="btn btn-sm btn-ghost" id="sjBatchClear">Xoá nháp</button>
+                  </div>
+                </div>
+              </div>
+              <div id="sjBatchPreviewArea"></div>
             </div>
-          </div>
+          </section>
+
+          <!-- KHU VỰC 02: BẢNG KÊ ĐẦU RA, KIỂM SOÁT DỮ LIỆU & LƯU / XUẤT FILE -->
+          <section class="sj-card sj-statement-card">
+            <div class="sj-statement-top">
+              <div class="sj-section-id">
+                <span class="sj-step-num">02</span>
+                <strong>Bảng kê chi tiết</strong>
+                <span id="sjExportFilePreview" class="sj-file-badge" title="Tên file tự động khi bấm Xuất Excel (.xlsx)"></span>
+              </div>
+              <div class="sj-statement-bar">
+                <div class="sj-search-box">
+                  <input id="sjSearch" type="search" placeholder="Tìm Booking, SE, Shipment, Cont, Ngày..." value="${esc(searchQuery)}">
+                </div>
+                <div class="sj-export-btns">
+                  <button type="button" class="btn btn-sm btn-ghost" id="sjUndoBtn" disabled title="Hoàn tác thao tác vừa làm">Hoàn tác</button>
+                  <button type="button" class="btn btn-sm sj-btn-save-arch" id="sjSaveArchiveBtn" title="Lưu bảng kê hiện tại vào mục Bảng kê đã lưu">Lưu bảng kê</button>
+                  <button type="button" class="btn btn-sm" id="sjPrintBtn">In / Lưu PDF</button>
+                  <button type="button" class="btn btn-primary" id="sjExcelBtn">Xuất Excel (.xlsx)</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Thanh Kiểm soát dữ liệu (có nút sổ/thu gọn hiện rõ từng dòng cần rà) -->
+            <div id="sjAuditBar" class="sj-audit-panel" hidden></div>
+
+            <div class="paper sj-paper" id="sjPreview"></div>
+          </section>
         </div>
 
-        <!-- Khối 3: Bảng kê, Kiểm soát chất lượng & Xuất Excel -->
-        <div class="sj-preview-card">
-          <div class="sj-preview-bar">
-            <div class="sj-search-box">
-              <input id="sjSearch" type="search" placeholder="Tìm Booking, SE, Shipment, Cont, Ngày..." value="${esc(searchQuery)}">
-            </div>
-            <div class="sj-export-btns">
-              <span id="sjExportFilePreview" class="sj-file-badge" title="Tên file khi bấm Xuất Excel (.xlsx)"></span>
-              <button type="button" class="btn btn-sm btn-ghost" id="sjUndoBtn" disabled title="Hoàn tác thao tác vừa làm">Hoàn tác</button>
-              <button type="button" class="btn btn-primary" id="sjPrintBtn">In / Lưu PDF</button>
-              <button type="button" class="btn" id="sjExcelBtn">Xuất Excel (.xlsx)</button>
-            </div>
-          </div>
-          <div id="sjAuditBar" class="sj-audit-bar" hidden></div>
-          <div class="paper sj-paper" id="sjPreview"></div>
+        <!-- ==================== TRANG CON 2: BẢNG KÊ ĐÃ LƯU ==================== -->
+        <div id="sjPageArchive" class="sj-subpage" hidden>
+          <div id="sjArchiveDrawer" class="sj-page-card"></div>
+        </div>
+
+        <!-- ==================== TRANG CON 3: BẢNG GIÁ TARIFF ==================== -->
+        <div id="sjPageTariff" class="sj-subpage" hidden>
+          <div id="sjTariffDrawer" class="sj-page-card"></div>
         </div>
       </div>
     `;
@@ -2401,6 +2524,41 @@
     if ($("#sjSheetName")) $("#sjSheetName").value = sjState.sheetName || "";
     if ($("#sjVatOn")) $("#sjVatOn").checked = !!sjState.vatOn;
     if ($("#sjVatRate")) $("#sjVatRate").value = sjState.vatRate ?? 8;
+    renderQuickMenuUi();
+  }
+
+  function renderQuickMenuUi() {
+    const fac = getTariff(sjState.defaultFactory);
+    const metaLbl = $("#sjQuickMetaLabel");
+    if (metaLbl) {
+      const vatTxt = sjState.vatOn ? `VAT ${round3(sjState.vatRate)}%` : "Không VAT";
+      metaLbl.textContent = `Cài đặt kỳ · ${getFactoryShortTag(sjState.defaultFactory)} · ${vatTxt}`;
+    }
+    const facName = $("#sjMegaFactoryName");
+    if (facName) facName.textContent = fac.local || fac.desc;
+    const panel = $("#sjQuickMenu");
+    if (panel) panel.hidden = !showQuickMenu;
+    const trig = $("#sjToggleQuickMenu");
+    if (trig) {
+      trig.classList.toggle("on", showQuickMenu);
+      trig.setAttribute("aria-expanded", showQuickMenu ? "true" : "false");
+    }
+  }
+
+  function updateSubPageUi() {
+    const pWork = $("#sjPageWork");
+    const pArch = $("#sjPageArchive");
+    const pTariff = $("#sjPageTariff");
+    if (pWork) pWork.hidden = activeSubPage !== "work";
+    if (pArch) pArch.hidden = activeSubPage !== "archive";
+    if (pTariff) pTariff.hidden = activeSubPage !== "tariff";
+
+    document.querySelectorAll(".sj-subnav-link").forEach((btn) => {
+      btn.classList.toggle("on", btn.dataset.sjPage === activeSubPage);
+    });
+
+    if (activeSubPage === "archive") renderArchiveDrawer();
+    if (activeSubPage === "tariff") renderTariffDrawer();
   }
 
   function fmtSavedTime(iso) {
@@ -2415,46 +2573,60 @@
   }
 
   function renderArchiveDrawer() {
-    const btn = $("#sjToggleArchiveBtn");
-    if (btn) btn.textContent = `Bảng kê đã lưu (${sjArchives.length})`;
+    const cnt = $("#sjNavArchCount");
+    if (cnt) cnt.textContent = String(sjArchives.length);
     const el = $("#sjArchiveDrawer");
-    if (!el) return;
-    el.hidden = !showArchiveDrawer;
-    if (!showArchiveDrawer) return;
+    if (!el || activeSubPage !== "archive") return;
 
-    const listHtml = sjArchives.length
+    const filtered = sjArchives.filter((a) => {
+      if (archiveFilter === "manual") return !a.autoBackup;
+      if (archiveFilter === "auto") return !!a.autoBackup;
+      return true;
+    });
+    const manualCount = sjArchives.filter((a) => !a.autoBackup).length;
+    const autoCount = sjArchives.length - manualCount;
+
+    const listHtml = filtered.length
       ? `<div class="sj-arch-list">
-          ${sjArchives
+          ${filtered
             .map(
               (a) => `<div class="sj-arch-item ${a.id === sjState.activeArchiveId ? "active" : ""}">
                 <div class="sj-arch-meta">
-                  <strong>${esc(a.name)}</strong>
-                  <span class="sj-arch-tag ${a.autoBackup ? "auto" : ""}">${a.autoBackup ? "Tự động sao lưu" : a.id === sjState.activeArchiveId ? "Đang mở" : "Đã lưu"}</span>
-                  <small>${esc(fmtSavedTime(a.savedAt))} · ${a.tripCount || 0} chuyến (${a.bookingCount || 0} BK) · <b>${fmt(a.grandTotal || 0)} đ</b></small>
+                  <div class="sj-arch-title-row">
+                    <strong>${esc(a.name)}</strong>
+                    <span class="sj-arch-tag ${a.autoBackup ? "auto" : ""}">${a.autoBackup ? "Tự động sao lưu" : a.id === sjState.activeArchiveId ? "Đang mở" : "Đã lưu"}</span>
+                  </div>
+                  <small>Lưu lúc ${esc(fmtSavedTime(a.savedAt))} · ${a.tripCount || 0} chuyến (${a.bookingCount || 0} Booking) · Tổng sau thuế: <b>${fmt(a.grandTotal || 0)} đ</b></small>
                 </div>
                 <div class="sj-arch-acts">
-                  <button type="button" class="sj-op-btn ok" data-arch-open="${esc(a.id)}">Mở lại</button>
-                  <button type="button" class="sj-op-btn" data-arch-dl="${esc(a.id)}">Tải .json</button>
+                  <button type="button" class="btn btn-sm btn-primary" data-arch-open="${esc(a.id)}">Mở lại</button>
+                  <button type="button" class="btn btn-sm btn-ghost" data-arch-dl="${esc(a.id)}">Tải .json</button>
                   <button type="button" class="sj-op-btn del" data-arch-del="${esc(a.id)}">Xoá</button>
                 </div>
               </div>`
             )
             .join("")}
         </div>`
-      : `<div class="sj-arch-empty">Chưa có bảng kê nào trong kho lưu trữ. Bấm <b>Lưu bảng kê</b> để lưu từng kỳ riêng biệt (hoặc hệ thống tự lưu dự phòng trước khi Xoá bảng kê).</div>`;
+      : `<div class="sj-arch-empty">Chưa có bảng kê nào trong mục này. Quay lại <b>Làm bảng kê</b> và bấm <b>Lưu bảng kê</b> để lưu riêng từng kỳ thanh toán, hoặc bấm <b>Nạp lại từ Excel (.xlsx)</b> bên trên.</div>`;
 
     el.innerHTML = `
-      <div class="sj-arch-head">
+      <div class="sj-page-head">
         <div>
-          <strong>Kho bảng kê đã lưu & Sao lưu dữ liệu</strong>
-          <small>Tự động bảo vệ dữ liệu trước khi Reset · Hỗ trợ xuất/nhập file <code>.json</code> và nạp lại từ file Excel <code>.xlsx</code></small>
+          <h2>Kho bảng kê đã lưu</h2>
+          <p>Quản lý riêng từng kỳ thanh toán Sunjune. Hệ thống luôn tự tạo bản dự phòng trước khi bạn xoá bảng kê đang làm.</p>
         </div>
         <div class="sj-arch-tools">
-          <button type="button" class="btn btn-sm" id="sjSaveAsNewArch">+ Lưu thành bản mới</button>
+          <button type="button" class="btn btn-sm btn-primary" id="sjSaveAsNewArch">+ Lưu bảng kê đang làm</button>
+          <button type="button" class="btn btn-sm" id="sjImportXlsxBtn">Nạp từ Excel (.xlsx)</button>
           <button type="button" class="btn btn-sm btn-ghost" id="sjExportJsonBtn">Xuất backup (.json)</button>
           <button type="button" class="btn btn-sm btn-ghost" id="sjImportJsonBtn">Khôi phục (.json)</button>
-          <button type="button" class="btn btn-sm btn-ghost" id="sjImportXlsxBtn">Nạp lại từ Excel (.xlsx)</button>
         </div>
+      </div>
+
+      <div class="sj-filter-pills">
+        <button type="button" class="sj-filter-pill ${archiveFilter === "all" ? "on" : ""}" data-arch-filter="all">Tất cả (${sjArchives.length})</button>
+        <button type="button" class="sj-filter-pill ${archiveFilter === "manual" ? "on" : ""}" data-arch-filter="manual">Lưu thủ công (${manualCount})</button>
+        <button type="button" class="sj-filter-pill ${archiveFilter === "auto" ? "on" : ""}" data-arch-filter="auto">Bản dự phòng tự động (${autoCount})</button>
       </div>
       ${listHtml}
     `;
@@ -2462,39 +2634,86 @@
 
   function renderTariffDrawer() {
     const el = $("#sjTariffDrawer");
-    if (!el) return;
-    el.hidden = !showTariffDrawer;
-    if (!showTariffDrawer) return;
+    if (!el || activeSubPage !== "tariff") return;
     const t = getTariff(sjState.defaultFactory);
+    const q = norm(tariffSearchQuery);
+    const list = q
+      ? VN_TARIFF.filter((x) => norm(`${x.desc} ${x.local} ${x.key}`).includes(q))
+      : VN_TARIFF;
+
     el.innerHTML = `
-      <div class="sj-tariff-title">
-        <strong>Bảng giá Tariff mặc định:</strong>
-        <select id="sjDefaultFactory" class="sj-tariff-select">
-          ${VN_TARIFF.map((x) => `<option value="${esc(x.key)}" ${x.key === sjState.defaultFactory ? "selected" : ""}>${esc(x.desc)} (${esc(x.local)})</option>`).join("")}
-        </select>
-        <span>1 Truck = VND × ${FUEL_FACTOR} · Overnight = VND × ${FUEL_FACTOR} × 0.8</span>
+      <div class="sj-page-head">
+        <div>
+          <h2>Bảng giá Vietnam Domestic Tariff (2026)</h2>
+          <p>Đang áp dụng mặc định: <b>${esc(t.desc)} (${esc(t.local)})</b> · 1 Truck = VND × ${FUEL_FACTOR} · Overnight = VND × ${FUEL_FACTOR} × 0.8</p>
+        </div>
+        <div class="sj-tariff-head-right">
+          <button type="button" class="btn btn-sm btn-ghost" data-sj-page="work">← Quay lại Làm bảng kê</button>
+        </div>
       </div>
-      <div class="sj-tariff-scroll">
-        <table class="sj-tariff-mini">
+
+      <div class="sj-tariff-legend">
+        <span><b>Giờ chờ LCL ≤ 3.5T:</b> 100,000 đ/h</span>
+        <span><b>LCL 5T – 13T:</b> 120,000 đ/h</span>
+        <span><b>FCL Cont:</b> 200,000 đ/h</span>
+        <span><b>Tenda:</b> 1,000,000 đ</span>
+        <span><b>Gửi vỏ:</b> 1,800,000 đ/ngày</span>
+      </div>
+
+      <div class="sj-tariff-active-box">
+        <div class="sj-tariff-box-head">
+          <strong>Biểu giá đang áp dụng: ${esc(t.desc)}</strong>
+          <select id="sjDefaultFactory" class="sj-tariff-select" aria-label="Đổi nhà máy mặc định">
+            ${VN_TARIFF.map((x) => `<option value="${esc(x.key)}" ${x.key === sjState.defaultFactory ? "selected" : ""}>${esc(x.desc)} (${esc(x.local)})</option>`).join("")}
+          </select>
+        </div>
+        <div class="sj-tariff-scroll">
+          <table class="sj-tariff-mini">
+            <thead>
+              <tr><th>Hạng mục</th>${TRUCK_COLS.map((c) => `<th>${esc(c)}</th>`).join("")}</tr>
+            </thead>
+            <tbody>
+              <tr><td><b>VND gốc</b></td>${t.vnd.map((v) => `<td>${v ? fmt(v) : "—"}</td>`).join("")}</tr>
+              <tr><td><b>1 Truck (×1.25)</b></td>${t.vnd.map((v) => `<td>${v ? fmt(round3(v * FUEL_FACTOR)) : "—"}</td>`).join("")}</tr>
+              <tr><td><b>Overnight (×0.8)</b></td>${t.vnd.map((v) => `<td>${v ? fmt(round3(v * FUEL_FACTOR * 0.8)) : "—"}</td>`).join("")}</tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="sj-tariff-dir-head">
+        <strong>Danh mục tất cả nhà máy (${list.length}/${VN_TARIFF.length})</strong>
+        <input id="sjTariffSearch" type="search" class="sj-tariff-search" value="${esc(tariffSearchQuery)}" placeholder="Tìm nhanh nhà máy (VD: Sunjune, Dream, Lucky...)">
+      </div>
+      <div class="sj-tariff-scroll sj-tariff-dir-wrap">
+        <table class="sj-tariff-mini sj-tariff-dir">
           <thead>
-            <tr><th>Mục</th>${TRUCK_COLS.map((c) => `<th>${esc(c)}</th>`).join("")}</tr>
+            <tr>
+              <th>Nhà máy</th>
+              ${TRUCK_COLS.map((c) => `<th>${esc(c)}</th>`).join("")}
+              <th>Áp dụng</th>
+            </tr>
           </thead>
           <tbody>
-            <tr><td><b>VND gốc</b></td>${t.vnd.map((v) => `<td>${v ? fmt(v) : "—"}</td>`).join("")}</tr>
-            <tr><td><b>1 Truck (×1.25)</b></td>${t.vnd.map((v) => `<td>${v ? fmt(round3(v * FUEL_FACTOR)) : "—"}</td>`).join("")}</tr>
-            <tr><td><b>Overnight (×0.8)</b></td>${t.vnd.map((v) => `<td>${v ? fmt(round3(v * FUEL_FACTOR * 0.8)) : "—"}</td>`).join("")}</tr>
+            ${list
+              .map(
+                (fac) => `<tr class="${fac.key === sjState.defaultFactory ? "is-active" : ""}">
+                  <td><b>${esc(fac.local)}</b><small>${esc(fac.desc)}</small></td>
+                  ${fac.vnd.map((v) => `<td>${v ? fmt(v) : "—"}</td>`).join("")}
+                  <td class="c">
+                    ${
+                      fac.key === sjState.defaultFactory
+                        ? `<span class="sj-active-tag">✓ Đang dùng</span>`
+                        : `<button type="button" class="sj-op-btn ok" data-tariff-set="${esc(fac.key)}">Chọn</button>`
+                    }
+                  </td>
+                </tr>`
+              )
+              .join("")}
           </tbody>
         </table>
       </div>
     `;
-    on("#sjDefaultFactory", "change", (e) => {
-      sjState.defaultFactory = e.target.value;
-      if (!editingTripId && draft) draft.factoryKey = sjState.defaultFactory;
-      saveState();
-      renderTariffDrawer();
-      updateDraftAmountsUi();
-      renderSunjune();
-    });
   }
 
   function updateEntryModeUi() {
@@ -2798,42 +3017,154 @@
     );
   }
 
-  function renderAuditBar() {
+  function openTripForEdit(tripId) {
+    const found = sjState.trips.find((t) => t.id === tripId);
+    if (!found) return;
+    editingTripId = found.id;
+    draft = JSON.parse(JSON.stringify(found));
+    manualLocks = { extraTrucks: true, waitHours: true, overnightCount: true, note: true };
+    activeSubPage = "work";
+    entryMode = "form";
+    showQuickMenu = false;
+    updateSubPageUi();
+    renderQuickMenuUi();
+    updateEntryModeUi();
+    syncDraftToForm();
+    $("#sjPageWork")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function jumpToTripRow(tripId) {
+    if (!tripId) return;
+    activeSubPage = "work";
+    showQuickMenu = false;
+    updateSubPageUi();
+    renderQuickMenuUi();
+    if (searchQuery.trim() && !filteredTrips().some((t) => t.id === tripId)) {
+      searchQuery = "";
+      if ($("#sjSearch")) $("#sjSearch").value = "";
+    }
+    highlightTripId = tripId;
+    renderSunjune();
+    const rowEl = $("#sjPreview")?.querySelector(`tr[data-trip-id="${tripId}"]`);
+    if (rowEl && typeof rowEl.scrollIntoView === "function") {
+      rowEl.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    setTimeout(() => {
+      if (highlightTripId === tripId) {
+        highlightTripId = null;
+        const stillEl = $("#sjPreview")?.querySelector(`tr[data-trip-id="${tripId}"]`);
+        stillEl?.classList?.remove("sj-row-highlight");
+      }
+    }, 3200);
+  }
+
+  function renderAuditBar(auditObj) {
     const el = $("#sjAuditBar");
     if (!el) return;
     if (!sjState.trips.length) {
       el.hidden = true;
       return;
     }
-    const audit = auditStatementTrips(sjState.trips);
+    const audit = auditObj || auditStatementTrips(sjState.trips);
     el.hidden = false;
+
     if (audit.ok) {
-      el.className = "sj-audit-bar ok";
-      el.innerHTML = `<span>✓ Kiểm soát dữ liệu: <b>Đạt chuẩn</b> · Không phát hiện trùng Booking/Cont hoặc thiếu ngày.</span>`;
-    } else {
-      el.className = "sj-audit-bar warn";
-      const previewList = audit.warnings.slice(0, 4).map(esc).join(" · ");
-      const more = audit.warnings.length > 4 ? ` (+${audit.warnings.length - 4} cảnh báo khác)` : "";
-      el.innerHTML = `<span>⚠ Kiểm soát dữ liệu (${audit.warnings.length} cần rà): ${previewList}${more}</span>`;
+      el.className = "sj-audit-panel ok";
+      el.innerHTML = `
+        <div class="sj-audit-head" id="sjAuditToggle" role="button" tabindex="0" aria-expanded="${auditExpanded ? "true" : "false"}">
+          <div class="sj-audit-head-left">
+            <span class="sj-audit-dot ok">✓</span>
+            <span>Kiểm soát dữ liệu: <b>Đạt chuẩn</b> · Không phát hiện trùng Booking/Cont, thiếu ngày hay dòng 0 đ.</span>
+          </div>
+          <button type="button" class="sj-audit-toggle-btn">${auditExpanded ? "Thu gọn ▴" : "Chi tiết tiêu chí ▾"}</button>
+        </div>
+        ${
+          auditExpanded
+            ? `<div class="sj-audit-body ok">
+                <div class="sj-audit-checks">
+                  <span>✓ Định dạng ngày hợp lệ</span>
+                  <span>✓ Không trùng Cont FCL</span>
+                  <span>✓ Không trùng Booking LCL</span>
+                  <span>✓ Đủ cặp giờ In/Out</span>
+                  <span>✓ Không có chuyến Tổng trả = 0 đ</span>
+                </div>
+              </div>`
+            : ""
+        }
+      `;
+      return;
     }
+
+    // Tổng hợp nhanh số lượng từng nhóm cần rà
+    const countByBadge = new Map();
+    audit.issues.forEach((it) => countByBadge.set(it.badge, (countByBadge.get(it.badge) || 0) + 1));
+    const summaryTags = Array.from(countByBadge.entries())
+      .map(([badge, cnt]) => `<span class="sj-audit-mini-tag">${cnt} ${esc(badge)}</span>`)
+      .join("");
+
+    el.className = `sj-audit-panel warn ${auditExpanded ? "open" : ""}`;
+    el.innerHTML = `
+      <div class="sj-audit-head" id="sjAuditToggle" role="button" tabindex="0" aria-expanded="${auditExpanded ? "true" : "false"}">
+        <div class="sj-audit-head-left">
+          <span class="sj-audit-dot warn">!</span>
+          <span>Kiểm soát dữ liệu: <b>Cần rà ${audit.issues.length} mục</b></span>
+          <div class="sj-audit-tags">${summaryTags}</div>
+        </div>
+        <button type="button" class="sj-audit-toggle-btn">${auditExpanded ? "Thu gọn ▴" : "Xem chỗ cần rà ▾"}</button>
+      </div>
+      ${
+        auditExpanded
+          ? `<div class="sj-audit-body">
+              <div class="sj-audit-list">
+                ${audit.issues
+                  .map(
+                    (it) => `<div class="sj-audit-item">
+                      <span class="sj-audit-badge type-${esc(it.type)}">${esc(it.badge)}</span>
+                      <span class="sj-audit-date">${esc(it.date)}</span>
+                      <code class="sj-audit-code">${esc(it.code)}</code>
+                      <span class="sj-audit-msg">${esc(it.message)}</span>
+                      <div class="sj-audit-acts">
+                        ${it.tripId ? `<button type="button" class="sj-op-btn" data-audit-jump="${esc(it.tripId)}">Đi tới dòng</button>` : ""}
+                        ${it.tripId ? `<button type="button" class="sj-op-btn ok" data-audit-edit="${esc(it.tripId)}">Sửa ngay</button>` : ""}
+                      </div>
+                    </div>`
+                  )
+                  .join("")}
+              </div>
+            </div>`
+          : ""
+      }
+    `;
   }
 
   function renderSunjune() {
     if (!$("#vSunjune")) return;
     const allSum = calcStatementSummary(sjState.trips);
+    const audit = auditStatementTrips(sjState.trips);
+
+    // Dải tổng kết 1 dòng tinh gọn, dễ đọc nhanh bằng mắt
     const kpiEl = $("#sjKpis");
     if (kpiEl) {
-      kpiEl.innerHTML = [
-        ["Số chuyến", sjState.trips.length, ""],
-        ["Số Booking", allSum.totalBookings, "kpi-ok"],
-        ["Tổng trước thuế", `${fmt(allSum.subtotal)} đ`, ""],
-        ["Tổng sau thuế (VAT)", `${fmt(allSum.grandTotal)} đ`, "kpi-ok"],
-      ]
-        .map(([l, v, c]) => `<div class="kpi ${c}"><small>${l}</small><strong>${v}</strong></div>`)
-        .join("");
+      const activeArch = sjState.activeArchiveId ? sjArchives.find((a) => a.id === sjState.activeArchiveId) : null;
+      const vatLabel = sjState.vatOn ? `VAT ${round3(allSum.vatRate)}%` : "VAT (tắt)";
+      kpiEl.innerHTML = `
+        <div class="sj-metric"><span>Chuyến</span><strong>${sjState.trips.length}</strong></div>
+        <div class="sj-metric-sep"></div>
+        <div class="sj-metric"><span>Booking</span><strong>${allSum.totalBookings}</strong></div>
+        <div class="sj-metric-sep"></div>
+        <div class="sj-metric"><span>Trước thuế</span><strong>${fmt(allSum.subtotal)} đ</strong></div>
+        <div class="sj-metric-sep"></div>
+        <div class="sj-metric"><span>${esc(vatLabel)}</span><strong>${fmt(allSum.vatTax)} đ</strong></div>
+        <div class="sj-metric-sep"></div>
+        <div class="sj-metric total"><span>Tổng sau thuế</span><strong>${fmt(allSum.grandTotal)} đ</strong></div>
+        ${activeArch ? `<div class="sj-active-period-pill" title="Bảng kê đang mở từ kho lưu trữ">Kỳ đang mở: <b>${esc(activeArch.name)}</b></div>` : ""}
+      `;
     }
-    renderTariffDrawer();
-    renderArchiveDrawer();
+
+    renderQuickMenuUi();
+    if ($("#sjNavArchCount")) $("#sjNavArchCount").textContent = String(sjArchives.length);
+    if (activeSubPage === "tariff") renderTariffDrawer();
+    if (activeSubPage === "archive") renderArchiveDrawer();
     updateDateBarUi();
 
     const sheetInp = $("#sjSheetName");
@@ -2842,15 +3173,16 @@
     }
     const fileBadge = $("#sjExportFilePreview");
     if (fileBadge) {
-      fileBadge.textContent = sjState.trips.length ? `File: ${autoExportFileName(sjState.trips)}.xlsx` : "";
+      fileBadge.textContent = sjState.trips.length ? `${autoExportFileName(sjState.trips)}.xlsx` : "";
+      fileBadge.hidden = !sjState.trips.length;
     }
     const undoBtn = $("#sjUndoBtn");
     if (undoBtn) {
       undoBtn.disabled = undoStack.length === 0;
     }
 
-    renderAuditBar();
-    if ($("#sjPreview")) $("#sjPreview").innerHTML = buildStatementHtml(filteredTrips(), false);
+    renderAuditBar(audit);
+    if ($("#sjPreview")) $("#sjPreview").innerHTML = buildStatementHtml(filteredTrips(), false, audit.flaggedTripIds);
     if (entryMode === "batch") renderBatchPreview();
   }
 
@@ -3039,7 +3371,10 @@
     ];
     sjState.trips.push(...samples);
     sjState.trips = sortTripsChronologically(sjState.trips);
+    activeSubPage = "work";
+    showQuickMenu = false;
     saveState();
+    updateSubPageUi();
     renderSunjune();
     toast("Đã nạp 3 chuyến ví dụ mẫu.");
   }
@@ -3076,22 +3411,93 @@
       renderSunjune();
     });
 
-    // Kho lưu bảng kê & Sao lưu / Khôi phục
+    // Điều hướng phụ kiểu Nike (Làm bảng kê · Bảng kê đã lưu · Bảng giá Tariff) & Mega-panel Cài đặt kỳ
+    bindClick("#sjToggleQuickMenu", (e) => {
+      e?.stopPropagation?.();
+      showQuickMenu = !showQuickMenu;
+      renderQuickMenuUi();
+    });
+    bindClick("#sjQuickGoTariff", () => {
+      showQuickMenu = false;
+      activeSubPage = "tariff";
+      renderQuickMenuUi();
+      updateSubPageUi();
+    });
+    bindClick("#sjQuickImportXlsx", () => {
+      showQuickMenu = false;
+      renderQuickMenuUi();
+      $("#sjXlsxImportFile")?.click();
+    });
+    bindClick("#sjQuickExportJson", () => {
+      showQuickMenu = false;
+      renderQuickMenuUi();
+      const payload = buildJsonBackupPayload(true);
+      const file = `${safeFileName(autoExportFileName(sjState.trips))}_BACKUP.json`;
+      downloadJsonObject(file, payload);
+      toast(`Đã tải file sao lưu ${file}`);
+    });
+    bindClick("#sjQuickImportJson", () => {
+      showQuickMenu = false;
+      renderQuickMenuUi();
+      $("#sjJsonImportFile")?.click();
+    });
+
+    document.addEventListener("click", (e) => {
+      if (showQuickMenu && !e.target?.closest?.(".sj-subnav-wrap")) {
+        showQuickMenu = false;
+        renderQuickMenuUi();
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && showQuickMenu) {
+        showQuickMenu = false;
+        renderQuickMenuUi();
+      }
+    });
+
+    // Thanh Kiểm soát dữ liệu (sổ / thu gọn + Đi tới dòng / Sửa ngay)
+    on("#sjAuditBar", "click", (e) => {
+      const jumpBtn = e.target.closest("[data-audit-jump]");
+      if (jumpBtn) {
+        jumpToTripRow(jumpBtn.dataset.auditJump);
+        return;
+      }
+      const editBtn = e.target.closest("[data-audit-edit]");
+      if (editBtn) {
+        openTripForEdit(editBtn.dataset.auditEdit);
+        return;
+      }
+      if (e.target.closest("#sjAuditToggle")) {
+        auditExpanded = !auditExpanded;
+        renderAuditBar();
+      }
+    });
+    on("#sjAuditBar", "keydown", (e) => {
+      if ((e.key === "Enter" || e.key === " ") && e.target.closest("#sjAuditToggle")) {
+        e.preventDefault();
+        auditExpanded = !auditExpanded;
+        renderAuditBar();
+      }
+    });
+
+    // Kho lưu bảng kê & Sao lưu / Khôi phục (nút Lưu bảng kê nằm ngay cụm Xuất file)
     bindClick("#sjSaveArchiveBtn", () => {
       if (!sjState.trips.length) return toast("Bảng kê đang trống, chưa có gì để lưu.");
       const rec = saveCurrentToArchive({ autoBackup: false });
-      renderArchiveDrawer();
-      if (rec) toast(`Đã lưu bảng kê "${rec.name}" vào kho (${rec.tripCount} chuyến).`);
-    });
-    bindClick("#sjToggleArchiveBtn", () => {
-      showArchiveDrawer = !showArchiveDrawer;
-      renderArchiveDrawer();
+      renderSunjune();
+      if (rec) toast(`Đã lưu bảng kê "${rec.name}" vào mục Bảng kê đã lưu (${rec.tripCount} chuyến).`);
     });
     on("#sjArchiveDrawer", "click", (e) => {
+      const fBtn = e.target.closest("[data-arch-filter]");
+      if (fBtn) {
+        archiveFilter = fBtn.dataset.archFilter || "all";
+        renderArchiveDrawer();
+        return;
+      }
       if (e.target.closest("#sjSaveAsNewArch")) {
         if (!sjState.trips.length) return toast("Bảng kê đang trống.");
         const rec = saveCurrentToArchive({ autoBackup: false, forceNew: true });
-        renderArchiveDrawer();
+        renderSunjune();
         if (rec) toast(`Đã lưu thành bản mới "${rec.name}".`);
         return;
       }
@@ -3138,8 +3544,42 @@
         if (sjState.activeArchiveId === id) sjState.activeArchiveId = "";
         saveArchives();
         saveState();
-        renderArchiveDrawer();
+        renderSunjune();
         toast("Đã xoá khỏi kho lưu trữ.");
+      }
+    });
+
+    // Trang con Bảng giá Tariff: tìm kiếm & chọn nhanh nhà máy mặc định
+    const applyFactoryChoice = (key) => {
+      if (!VN_TARIFF.some((x) => x.key === key)) return;
+      sjState.defaultFactory = key;
+      if (!editingTripId && draft) draft.factoryKey = sjState.defaultFactory;
+      saveState();
+      updateDraftAmountsUi();
+      renderSunjune();
+      toast(`Đã đặt nhà máy mặc định: ${getTariff(key).local}`);
+    };
+    on("#sjTariffDrawer", "change", (e) => {
+      if (e.target.id === "sjDefaultFactory") {
+        applyFactoryChoice(e.target.value);
+      }
+    });
+    on("#sjTariffDrawer", "input", (e) => {
+      if (e.target.id === "sjTariffSearch") {
+        tariffSearchQuery = e.target.value;
+        const pos = e.target.selectionStart;
+        renderTariffDrawer();
+        const inp = $("#sjTariffSearch");
+        if (inp) {
+          inp.focus();
+          if (typeof pos === "number" && inp.setSelectionRange) inp.setSelectionRange(pos, pos);
+        }
+      }
+    });
+    on("#sjTariffDrawer", "click", (e) => {
+      const setBtn = e.target.closest("[data-tariff-set]");
+      if (setBtn) {
+        applyFactoryChoice(setBtn.dataset.tariffSet);
       }
     });
 
@@ -3152,7 +3592,10 @@
         try {
           const parsed = JSON.parse(String(reader.result || ""));
           const count = restoreFromJsonPayload(parsed, "replace");
+          activeSubPage = "work";
+          showQuickMenu = false;
           syncHeaderInputs();
+          updateSubPageUi();
           renderSunjune();
           toast(`Đã khôi phục ${count} chuyến từ file ${f.name} (bản cũ đã tự lưu dự phòng).`);
         } catch (err) {
@@ -3176,8 +3619,11 @@
           sjState.sheetName = res.sheetName || "";
           sjState.activeArchiveId = "";
           sjState.trips = res.trips;
+          activeSubPage = "work";
+          showQuickMenu = false;
           saveState();
           syncHeaderInputs();
+          updateSubPageUi();
           renderSunjune();
           toast(`Đã nạp lại ${res.trips.length} chuyến từ ${f.name} (bản cũ đã tự lưu dự phòng).`);
         } catch (err) {
@@ -3187,10 +3633,6 @@
       reader.readAsArrayBuffer(f);
     });
 
-    bindClick("#sjToggleTariff", () => {
-      showTariffDrawer = !showTariffDrawer;
-      renderTariffDrawer();
-    });
     bindClick("#sjLoadSample", loadSampleTrips);
     bindClick("#sjClearAll", () => {
       if (!sjState.trips.length) return;
@@ -3201,13 +3643,25 @@
       saveCurrentToArchive({ autoBackup: true });
       sjState.trips = [];
       sjState.activeArchiveId = "";
+      showQuickMenu = false;
       saveState();
       renderSunjune();
       toast("Đã lưu bản dự phòng vào 'Bảng kê đã lưu' và làm trống bảng kê.");
     });
 
-    // Chuyển đổi 2 chế độ nhập
+    // Chuyển trang con (Làm bảng kê / Bảng kê đã lưu / Bảng giá Tariff), chuyển chế độ nhập & chọn nhanh ngày
     on("#vSunjune", "click", (e) => {
+      const pageBtn = e.target.closest("[data-sj-page]");
+      if (pageBtn) {
+        const nextPage = pageBtn.dataset.sjPage;
+        if (nextPage === "work" || nextPage === "archive" || nextPage === "tariff") {
+          activeSubPage = nextPage;
+          showQuickMenu = false;
+          renderQuickMenuUi();
+          updateSubPageUi();
+        }
+        return;
+      }
       const mBtn = e.target.closest("[data-sj-mode]");
       if (mBtn) {
         entryMode = mBtn.dataset.sjMode === "batch" ? "batch" : "form";
@@ -3594,15 +4048,7 @@
       }
       const editBtn = e.target.closest("[data-sj-edit]");
       if (editBtn) {
-        const found = sjState.trips.find((t) => t.id === editBtn.dataset.sjEdit);
-        if (!found) return;
-        editingTripId = found.id;
-        draft = JSON.parse(JSON.stringify(found));
-        manualLocks = { extraTrucks: true, waitHours: true, overnightCount: true, note: true };
-        entryMode = "form";
-        updateEntryModeUi();
-        syncDraftToForm();
-        $("#vSunjune")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        openTripForEdit(editBtn.dataset.sjEdit);
         return;
       }
       const dupBtn = e.target.closest("[data-sj-dup]");
@@ -3666,6 +4112,7 @@
     }
     renderWorkspaceShell();
     bindEvents();
+    updateSubPageUi();
     updateEntryModeUi();
     syncDraftToForm();
     renderSunjune();
