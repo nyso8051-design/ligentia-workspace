@@ -1,4 +1,4 @@
-/* Ligentia WorkSpace — Tab 2: Bảng kê Sunjune (Form chuẩn 18 cột, gộp thông minh & tính Tariff tự động) */
+/* Ligentia WorkSpace — Tab 2: Bảng kê Sunjune (Form chuẩn 18/19 cột, gộp thông minh & tính Tariff tự động) */
 (function () {
   const STORAGE_KEY = "lg_sunjune_v2";
   const ARCHIVE_KEY = "lg_sunjune_archive_v1";
@@ -173,6 +173,7 @@
   let draft = null;
   let manualLocks = { extraTrucks: false, waitHours: false, overnightCount: false, note: false };
   let searchQuery = "";
+  let composerCollapsed = false;
   let activeSubPage = "work"; // "work" | "archive" | "tariff"
   let showQuickMenu = false;
   let auditExpanded = false;
@@ -593,10 +594,94 @@
     };
   }
 
+  function parseVndInput(raw) {
+    let s = String(raw ?? "")
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, "");
+    if (!s) return 0;
+
+    let mult = 1;
+    if (/(?:triệu|trieu|tr|m)$/.test(s)) {
+      mult = 1000000;
+      s = s.replace(/(?:triệu|trieu|tr|m)$/, "");
+    } else if (/k$/.test(s)) {
+      mult = 1000;
+      s = s.replace(/k$/, "");
+    } else if (/(?:vnd|đ|d)$/.test(s)) {
+      s = s.replace(/(?:vnd|đ|d)$/, "");
+    }
+
+    if (!s) return 0;
+    if (mult === 1) {
+      if (/^\d{1,3}(?:[.,]\d{3})+$/.test(s)) {
+        s = s.replace(/[.,]/g, "");
+      } else {
+        s = s.replace(/,/g, "");
+      }
+    } else {
+      if (/^\d{1,3}(?:\.\d{3})+$/.test(s)) s = s.replace(/\./g, "");
+      else s = s.replace(/,/g, ".");
+    }
+    const n = parseFloat(s);
+    if (!isFinite(n) || n <= 0) return 0;
+    return Math.max(0, Math.round(n * mult));
+  }
+
+  const VI_ACRONYMS = new Set(["CFS", "FCL", "LCL", "VAT", "CONT", "GPS", "MISA", "VCB", "HQ", "DO", "CO", "BL", "HC", "GP", "DC", "NOR"]);
+
+  function toTitleCaseVi(str) {
+    return String(str || "")
+      .trim()
+      .replace(/\s+/g, " ")
+      .split(" ")
+      .filter(Boolean)
+      .map((w) => {
+        const up = w.toLocaleUpperCase("vi-VN");
+        if (VI_ACRONYMS.has(up)) return up;
+        const chars = Array.from(w);
+        return chars[0].toLocaleUpperCase("vi-VN") + chars.slice(1).join("").toLocaleLowerCase("vi-VN");
+      })
+      .join(" ");
+  }
+
+  function parseOtherFeeInput(raw) {
+    const str = String(raw ?? "").trim();
+    if (!str) return { raw: "", label: "", amount: 0, active: false };
+
+    let matchedToken = "";
+    let rest = str;
+
+    const trailRe = /(?:^|[\s:,\-–—])(\d+(?:[.,]\d+)*\s*(?:triệu|trieu|tr|k|m|vnd|đ|d)?)\s*$/i;
+    const trailM = trailRe.exec(str);
+    if (trailM) {
+      matchedToken = trailM[1];
+      rest = str.slice(0, trailM.index).trim();
+    } else {
+      const leadRe = /^\s*(\d+(?:[.,]\d+)*\s*(?:triệu|trieu|tr|k|m|vnd|đ|d)?)(?:[\s:,\-–—]+|$)/i;
+      const leadM = leadRe.exec(str);
+      if (leadM) {
+        matchedToken = leadM[1];
+        rest = str.slice(leadM[0].length).trim();
+      }
+    }
+
+    const amount = matchedToken ? parseVndInput(matchedToken) : 0;
+    const cleanLabelRaw = rest.replace(/^[:\-–—,\s]+|[:\-–—,\s]+$/g, "");
+    const label = cleanLabelRaw ? toTitleCaseVi(cleanLabelRaw) : "";
+    return {
+      raw: String(raw ?? ""),
+      label,
+      amount,
+      active: Boolean(label && amount > 0),
+    };
+  }
+
   function formatKAmount(amount) {
     const n = Math.round(Number(amount) || 0);
     if (n <= 0) return "";
     if (n % 1000 === 0) return `${n / 1000}K`;
+    if (n >= 1000 && n % 100 === 0) return `${n / 1000}K`;
     return fmt(n);
   }
 
@@ -623,7 +708,11 @@
     }
 
     const toll = Math.max(0, Number(t.tollFee) || 0);
-    if (toll > 0) parts.push(`${formatKAmount(toll)} Cao tốc`);
+    if (toll > 0) parts.push(`${formatKAmount(toll)} Cao Tốc`);
+
+    const otherAmt = Math.max(0, Number(t.otherFee) || 0);
+    const otherLbl = String(t.otherFeeLabel || "").trim();
+    if (otherAmt > 0 && otherLbl) parts.push(otherLbl);
 
     return parts.join(" + ");
   }
@@ -641,6 +730,8 @@
     const shellFee = round3(shellDays * SHELL_FEE_PER_DAY);
     const tendaFee = t.tendaOn ? TENDA_FEE : 0;
     const tollFee = round3(Math.max(0, Number(t.tollFee) || 0));
+    const otherFeeLbl = String(t.otherFeeLabel || "").trim();
+    const otherFee = otherFeeLbl && Number(t.otherFee) > 0 ? round3(Number(t.otherFee)) : 0;
     const cancelCount = Math.max(0, Number(t.cancelCount) || 0);
 
     if (!expanded.splitCosts) {
@@ -655,7 +746,7 @@
       const waitFee = round3(waitHours * veh.waitRate);
       const overnightFee = round3(overnightCount * overnightUnit);
       const waitAndOvernight = round3(waitFee + overnightFee);
-      const totalFee = round3(truckFee + waitAndOvernight + shellFee + tendaFee + tollFee);
+      const totalFee = round3(truckFee + waitAndOvernight + shellFee + tendaFee + tollFee + otherFee);
 
       const lineCalc = {
         veh,
@@ -676,6 +767,8 @@
         shellFee,
         tendaFee,
         tollFee,
+        otherFee,
+        otherFeeLabel: otherFee > 0 ? otherFeeLbl : "",
         totalFee,
         note: t.note ?? buildAutoNote(t),
       };
@@ -709,7 +802,7 @@
       const waitFee = round3(waitHours * rowVeh.waitRate);
       const overnightFee = round3(overnightCount * rowOvernightUnit);
       const waitAndOvernight = round3(waitFee + overnightFee);
-      const totalFee = round3(truckFee + waitAndOvernight + shellFee + tendaFee + tollFee);
+      const totalFee = round3(truckFee + waitAndOvernight + shellFee + tendaFee + tollFee + otherFee);
 
       const customOrAutoNote = idx === 0 && t.note && manualLocks.note ? t.note : buildAutoNote(t, { extraTrucks, waitHours, overnightCount });
       return {
@@ -731,6 +824,8 @@
         shellFee,
         tendaFee,
         tollFee,
+        otherFee,
+        otherFeeLabel: otherFee > 0 ? otherFeeLbl : "",
         totalFee,
         note: customOrAutoNote,
       };
@@ -774,6 +869,10 @@
       shellDays: 0,
       tendaOn: true,
       tollFee: 0,
+      tollFeeRaw: "",
+      otherFeeRaw: "",
+      otherFeeLabel: "",
+      otherFee: 0,
       note: "Tenda",
       misaInvoice: "",
       misaAmount: "",
@@ -826,6 +925,10 @@
               shellDays: Number(old.shellDays) || 0,
               tendaOn: !!old.tendaOn,
               tollFee: Number(old.tollFee) || 0,
+              tollFeeRaw: "",
+              otherFeeRaw: "",
+              otherFeeLabel: "",
+              otherFee: 0,
               note: old.note || "",
               misaInvoice: old.misaInvoice || "",
               misaAmount: "",
@@ -1113,6 +1216,13 @@
       throw new Error("Không nhận diện được bảng kê Sunjune 18 cột trong file Excel này.");
     }
 
+    const headerNormRow = grid[headerRowIdx].map((c) => norm(String(c || "")));
+    const hasOtherCol = headerNormRow.some((h) => h.includes("phi khac"));
+    const maxDataCols = hasOtherCol ? 19 : 18;
+    const noteCol0 = hasOtherCol ? 16 : 15;
+    const misaInvCol0 = hasOtherCol ? 17 : 16;
+    const misaAmtCol0 = hasOtherCol ? 18 : 17;
+
     const titleText = String(grid[0]?.[0] || "").trim() || "BẢNG TỔNG HỢP PHÁT SINH";
     const tariff = getTariff(sjState.defaultFactory);
     const truckMergeEndByStart = new Map();
@@ -1132,7 +1242,7 @@
     };
 
     const isBlankDataRow = (row) => {
-      for (let c = 0; c <= 17; c++) {
+      for (let c = 0; c < maxDataCols; c++) {
         if (String(row[c] ?? "").trim() !== "") return false;
       }
       return true;
@@ -1211,9 +1321,10 @@
       const shellFeeVal = numAt(11);
       const tendaFeeVal = numAt(12);
       const tollFeeVal = numAt(13);
-      const noteText = block.map((x) => String(x[15] ?? "").trim()).find(Boolean) || "";
-      const misaInv = block.map((x) => String(x[16] ?? "").trim()).find(Boolean) || "";
-      const misaAmt = block.map((x) => String(x[17] ?? "").trim()).find(Boolean) || "";
+      const otherFeeVal = hasOtherCol ? numAt(14) : 0;
+      const noteText = block.map((x) => String(x[noteCol0] ?? "").trim()).find(Boolean) || "";
+      const misaInv = block.map((x) => String(x[misaInvCol0] ?? "").trim()).find(Boolean) || "";
+      const misaAmt = block.map((x) => String(x[misaAmtCol0] ?? "").trim()).find(Boolean) || "";
 
       // Tái tạo số lượng phí từ số tiền & NOTE
       let cancelCount = 0;
@@ -1247,6 +1358,21 @@
       const shellDays = shellFeeVal > 0 ? Math.round(shellFeeVal / SHELL_FEE_PER_DAY) : 0;
       const shellIso = shellDays > 0 ? parseShellNoteToIsoRange(noteText, curYear) : { shellFrom: "", shellTo: "" };
 
+      let otherFeeLabel = "";
+      if (otherFeeVal > 0) {
+        const customSegs = noteText
+          .split(/\s*\+\s*/)
+          .map((s) => s.trim())
+          .filter(
+            (seg) =>
+              seg &&
+              !/^(?:tenda|\d*\s*cancel|\d+\s*over\s*night|\d+\s*truck|\d+(?:[.,]\d+)?\s*giờ\s*chờ|gửi\s*vỏ|[\d.,]+k?\s*cao\s*tốc)/i.test(
+                seg
+              )
+          );
+        otherFeeLabel = customSegs.length ? toTitleCaseVi(customSegs.join(" + ")) : "Phí Khác";
+      }
+
       const joinCol = (arr) => (arr.some(Boolean) ? arr.join(" ") : "");
       const importedTrip = {
         id: "sj_imp_" + Date.now() + "_" + trips.length + "_" + Math.random().toString(36).slice(2, 5),
@@ -1271,6 +1397,10 @@
         shellDays,
         tendaOn: tendaFeeVal > 0,
         tollFee: Math.round(tollFeeVal),
+        tollFeeRaw: tollFeeVal > 0 ? formatKAmount(tollFeeVal) : "",
+        otherFeeRaw: otherFeeVal > 0 ? `${otherFeeLabel} ${formatKAmount(otherFeeVal) || Math.round(otherFeeVal)}` : "",
+        otherFeeLabel,
+        otherFee: otherFeeVal > 0 ? Math.round(otherFeeVal) : 0,
         note: noteText,
         misaInvoice: misaInv,
         misaAmount: misaAmt,
@@ -1502,6 +1632,10 @@
         shellDays: 0,
         tendaOn,
         tollFee,
+        tollFeeRaw: tollFee > 0 ? formatKAmount(tollFee) : "",
+        otherFeeRaw: "",
+        otherFeeLabel: "",
+        otherFee: 0,
         note: "",
         misaInvoice: "",
         misaAmount: "",
@@ -1576,20 +1710,32 @@
     const warnings = [];
     const issues = [];
     const flaggedTripIds = new Set();
+    const tripSeverityMap = new Map();
     const seenConts = new Map();
     const seenLclBks = new Map();
 
-    const addIssue = (type, badge, trip, code, message) => {
+    const markSeverity = (tripId, sev) => {
+      if (!tripId) return;
+      const cur = tripSeverityMap.get(tripId);
+      if (cur === "err") return;
+      tripSeverityMap.set(tripId, sev);
+    };
+
+    const addIssue = (type, badge, trip, code, message, sev = "warn") => {
       const dLabel = normalizeDateLabel(trip.date) || "Chưa có ngày";
       issues.push({
         type,
         badge,
+        severity: sev,
         date: dLabel,
         code: code || "",
         message,
         tripId: trip.id || "",
       });
-      if (trip.id) flaggedTripIds.add(trip.id);
+      if (trip.id) {
+        flaggedTripIds.add(trip.id);
+        markSeverity(trip.id, sev);
+      }
     };
 
     (tripsList || []).forEach((t) => {
@@ -1601,13 +1747,13 @@
       if (!parseDateInfo(t.date)) {
         const msg = `Chuyến ${mainCode} chưa có ngày hợp lệ ("${t.date || ""}")`;
         warnings.push(msg);
-        addIssue("missing_date", "Sai / thiếu ngày", t, mainCode, msg);
+        addIssue("missing_date", "Sai / thiếu ngày", t, mainCode, msg, "err");
       }
 
       if (det.tripTotal === 0) {
         const msg = `Tổng trả = 0 đ (cần rà lại Tenda / chi phí)`;
         warnings.push(`${dLabel || "?"} · ${mainCode}: ${msg}`);
-        addIssue("zero_fee", "Tổng trả 0 đ", t, mainCode, msg);
+        addIssue("zero_fee", "Tổng trả 0 đ", t, mainCode, msg, "warn");
       }
 
       det.expanded.rows.forEach((r) => {
@@ -1617,7 +1763,7 @@
           const code = r.booking || r.contNo || mainCode;
           const msg = hasIn ? `Có giờ In (${r.inTime}) nhưng thiếu giờ Out` : `Có giờ Out (${r.outTime}) nhưng thiếu giờ In`;
           warnings.push(`${dLabel || "?"} · ${code}: ${msg}`);
-          addIssue("time_incomplete", "Thiếu giờ In/Out", t, code, msg);
+          addIssue("time_incomplete", "Thiếu giờ In/Out", t, code, msg, "warn");
         }
 
         if (r.contNo) {
@@ -1626,8 +1772,11 @@
             const prev = seenConts.get(k);
             const msg = `Trùng Cont ${k} (đã xuất hiện ở ngày ${prev.date})`;
             warnings.push(`Trùng Cont ${k} (${prev.date} & ${dLabel || "?"})`);
-            addIssue("dup_cont", "Trùng Cont", t, k, msg);
-            if (prev.tripId) flaggedTripIds.add(prev.tripId);
+            addIssue("dup_cont", "Trùng Cont", t, k, msg, "err");
+            if (prev.tripId) {
+              flaggedTripIds.add(prev.tripId);
+              markSeverity(prev.tripId, "err");
+            }
           } else {
             seenConts.set(k, { date: dLabel || "?", tripId: t.id || "" });
           }
@@ -1637,8 +1786,11 @@
             const prev = seenLclBks.get(k);
             const msg = `Trùng Booking ${k} (đã xuất hiện ở ngày ${prev.date})`;
             warnings.push(`Trùng Booking ${k} (${prev.date} & ${dLabel || "?"})`);
-            addIssue("dup_booking", "Trùng Booking", t, k, msg);
-            if (prev.tripId) flaggedTripIds.add(prev.tripId);
+            addIssue("dup_booking", "Trùng Booking", t, k, msg, "err");
+            if (prev.tripId) {
+              flaggedTripIds.add(prev.tripId);
+              markSeverity(prev.tripId, "err");
+            }
           } else {
             seenLclBks.set(k, { date: dLabel || "?", tripId: t.id || "" });
           }
@@ -1646,7 +1798,7 @@
       });
     });
 
-    return { warnings, issues, flaggedTripIds, ok: issues.length === 0 };
+    return { warnings, issues, flaggedTripIds, tripSeverityMap, ok: issues.length === 0 };
   }
 
   /* ---------- HTML Preview & Print Sheet (Đúng 18 cột & Dòng Date ngang theo thứ tự ngày) ---------- */
@@ -1666,19 +1818,23 @@
     return groups.sort((a, b) => a.sortKey - b.sortKey || a.order - b.order);
   }
 
-  function buildStatementHtml(tripsList, forPrint = false, flaggedIds = null) {
+  function buildStatementHtml(tripsList, forPrint = false, flaggedIds = null, auditObj = null) {
     const sum = calcStatementSummary(tripsList);
     const groups = groupTripsByDate(sum.detailed);
-    const totalCols = forPrint ? 18 : 19;
+    const hasOtherFeeCol = sum.detailed.some(({ detail }) => detail.lineCalcs.some((lc) => lc.otherFee > 0 && lc.otherFeeLabel));
+    const baseDataCols = hasOtherFeeCol ? 19 : 18;
+    const totalCols = forPrint ? baseDataCols : baseDataCols + 2;
 
     let bodyHtml = "";
     if (!groups.length) {
-      bodyHtml = `<tr><td colspan="${totalCols}" style="text-align:center;color:#64748b;padding:32px 16px;">Chưa có chuyến phát sinh nào. Hãy nhập thông tin ở khu vực phía trên hoặc mở <b>Cài đặt kỳ ▾ → Nạp ví dụ mẫu</b>.</td></tr>`;
+      bodyHtml = `<tr><td colspan="${totalCols}" style="text-align:center;color:#64748b;padding:32px 16px;">Chưa có chuyến nào. Nhập thông tin ở trên hoặc mở <b>Cài đặt kỳ ▾ → Dữ liệu mẫu</b>.</td></tr>`;
     } else {
       bodyHtml = groups
         .map((grp) => {
-          // Hàng Ngày: chữ ngày nằm gọn ở cột A, tô xanh #EBF1DE trải hết hàng (khớp mẫu 09.NOV - 23.NOV)
-          const dateRow = `<tr class="sj-date-row"><td class="c sj-date-cell">${esc(grp.dateLabel)}</td><td colspan="${totalCols - 1}" class="sj-date-fill"></td></tr>`;
+          // Hàng Ngày: chữ ngày nằm gọn ở cột A, tô xanh #EBF1DE trải hết hàng
+          const dateRow = !forPrint
+            ? `<tr class="sj-date-row"><td class="c sj-st-col"></td><td class="c sj-date-cell">${esc(grp.dateLabel)}</td><td colspan="${totalCols - 2}" class="sj-date-fill"></td></tr>`
+            : `<tr class="sj-date-row"><td class="c sj-date-cell">${esc(grp.dateLabel)}</td><td colspan="${totalCols - 1}" class="sj-date-fill"></td></tr>`;
           const tripRows = grp.items
             .map(({ trip, detail }) => {
               const { expanded, veh, lineCalcs } = detail;
@@ -1687,6 +1843,12 @@
               const span = n > 1 ? ` rowspan="${n}"` : "";
               const isFlagged = !forPrint && flaggedIds && flaggedIds.has(trip.id);
               const isHighlighted = !forPrint && highlightTripId && highlightTripId === trip.id;
+              const tripSev = auditObj?.tripSeverityMap?.get(trip.id) || (isFlagged ? "warn" : "ok");
+              const tripIssues = (auditObj?.issues || []).filter((it) => it.tripId === trip.id);
+              const stTitle =
+                tripSev === "ok"
+                  ? "Đạt chuẩn"
+                  : tripIssues.map((it) => it.message).join(" · ") || (tripSev === "err" ? "Lỗi cần xử lý" : "Cần rà");
 
               return rows
                 .map((r, idx) => {
@@ -1700,6 +1862,11 @@
                   const truckSpan = !expanded.splitCosts && n > 1 ? span : "";
 
                   const cells = [];
+                  if (!forPrint && idx === 0) {
+                    cells.push(
+                      `<td${span} class="c sj-st-col" title="${esc(stTitle)}"><span class="sj-st-dot st-${esc(tripSev)}" aria-label="${esc(stTitle)}"></span></td>`
+                    );
+                  }
                   cells.push(`<td class="c">${esc(r.ref)}</td>`);
                   cells.push(`<td class="c">${esc(r.shipment)}</td>`);
                   cells.push(`<td class="c">${esc(r.booking)}</td>`);
@@ -1718,16 +1885,20 @@
                     cells.push(`<td${timeSpan} class="c">${esc(rowTiming.loadingTime || "")}</td>`);
                   }
 
-                  // 6 cột tiền (Cước xe..Tổng trả): KHÔNG BAO GIỜ merge; combine thì đặt ở dòng Volume lớn nhất
+                  // Các cột tiền (Cước xe..Tổng trả): KHÔNG BAO GIỜ merge; combine thì đặt ở dòng Volume lớn nhất
                   if (showFeeCells) {
                     cells.push(`<td class="r">${lc.truckFee ? fmt(lc.truckFee) : ""}</td>`);
                     cells.push(`<td class="r">${lc.waitAndOvernight ? fmt(lc.waitAndOvernight) : ""}</td>`);
                     cells.push(`<td class="r">${lc.shellFee ? fmt(lc.shellFee) : ""}</td>`);
                     cells.push(`<td class="r">${lc.tendaFee ? fmt(lc.tendaFee) : ""}</td>`);
                     cells.push(`<td class="r">${lc.tollFee ? fmt(lc.tollFee) : ""}</td>`);
-                    cells.push(`<td class="r"><b>${fmt(lc.totalFee)}</b></td>`);
+                    if (hasOtherFeeCol) {
+                      cells.push(`<td class="r">${lc.otherFee ? fmt(lc.otherFee) : ""}</td>`);
+                    }
+                    cells.push(`<td class="r sj-total-col"><b>${fmt(lc.totalFee)}</b></td>`);
                   } else {
-                    for (let k = 0; k < 6; k++) cells.push(`<td class="r"></td>`);
+                    const emptyFeeCols = hasOtherFeeCol ? 7 : 6;
+                    for (let k = 0; k < emptyFeeCols; k++) cells.push(`<td class="r"></td>`);
                   }
 
                   // NOTE, Hoá đơn Misa, Tiền Misa: vẫn merge theo cụm combine (hoặc tách từng dòng nếu splitCosts)
@@ -1758,7 +1929,7 @@
                         ${
                           isMovingDate
                             ? `<div class="sj-inline-date-pop">
-                                <input type="text" class="sj-inline-date-inp" data-sj-date-inp="${esc(trip.id)}" value="${esc(normalizeDateLabel(trip.date))}" placeholder="VD: 13.NOV">
+                                <input type="text" class="sj-inline-date-inp" data-sj-date-inp="${esc(trip.id)}" value="${esc(normalizeDateLabel(trip.date))}" placeholder="13.NOV">
                                 <div class="sj-inline-date-acts">
                                   <button type="button" class="sj-op-btn ok" data-sj-date-save="${esc(trip.id)}">Lưu</button>
                                   <button type="button" class="sj-op-btn" data-sj-date-cancel="1">Huỷ</button>
@@ -1766,7 +1937,7 @@
                               </div>`
                             : `<div class="sj-row-ops">
                                 <button type="button" class="sj-op-btn" data-sj-edit="${esc(trip.id)}">Sửa</button>
-                                <button type="button" class="sj-op-btn" data-sj-move-date="${esc(trip.id)}" title="Đổi nhanh ngày của chuyến này">Đổi ngày</button>
+                                <button type="button" class="sj-op-btn" data-sj-move-date="${esc(trip.id)}" title="Đổi ngày">Ngày</button>
                                 <button type="button" class="sj-op-btn" data-sj-dup="${esc(trip.id)}">Nhân</button>
                                 <button type="button" class="sj-op-btn del" data-sj-del="${esc(trip.id)}">Xoá</button>
                               </div>`
@@ -1776,7 +1947,7 @@
                   }
 
                   const rowCls = [
-                    isFlagged ? "sj-row-flagged" : "",
+                    isFlagged ? (tripSev === "err" ? "sj-row-err" : "sj-row-flagged") : "",
                     isHighlighted ? "sj-row-highlight" : "",
                   ]
                     .filter(Boolean)
@@ -1795,11 +1966,12 @@
         .join("");
     }
 
+    const leadBlankSpan = (hasOtherFeeCol ? 12 : 11) + (forPrint ? 0 : 1);
     const trailSpan = forPrint ? 3 : 4;
     const vatSpacerRow = `<tr class="sj-vat-gap"><td colspan="${totalCols}"></td></tr>`;
     const vatRowHtml = (labelHtml, valNum, bold = false) =>
       `<tr class="sj-vat-row ${bold ? "gt" : ""}">
-        <td colspan="11" class="sj-vat-blank"></td>
+        <td colspan="${leadBlankSpan}" class="sj-vat-blank"></td>
         <td colspan="3" class="sj-vat-lbl">${labelHtml}</td>
         <td class="sj-vat-val">${fmt(valNum)}</td>
         <td colspan="${trailSpan}" class="sj-vat-blank"></td>
@@ -1819,9 +1991,10 @@
       <table class="t sj-table">
         <thead>
           <tr>
+            ${!forPrint ? `<th rowspan="2" class="sj-st-col" title="Trạng thái kiểm soát">TT</th>` : ""}
             <th colspan="6" class="sj-gh-info">Thông tin lô hàng</th>
             <th colspan="3" class="sj-gh-time">Thời gian xe</th>
-            <th colspan="7" class="sj-gh-cost">Chi phí phát sinh</th>
+            <th colspan="${hasOtherFeeCol ? 8 : 7}" class="sj-gh-cost">Chi phí phát sinh</th>
             <th colspan="2" class="sj-gh-misa">Misa</th>
             ${!forPrint ? `<th rowspan="2" class="sj-op-col">Thao tác</th>` : ""}
           </tr>
@@ -1840,6 +2013,7 @@
             <th>Gửi Vỏ</th>
             <th>Tenda</th>
             <th>Cao tốc</th>
+            ${hasOtherFeeCol ? `<th>Phí khác</th>` : ""}
             <th>Tổng trả</th>
             <th>NOTE</th>
             <th>Hoá đơn Misa</th>
@@ -1883,11 +2057,22 @@
 
     const sum = calcStatementSummary(tripsList);
     const groups = groupTripsByDate(sum.detailed);
+    const hasOtherFeeCol = sum.detailed.some(({ detail }) => detail.lineCalcs.some((lc) => lc.otherFee > 0 && lc.otherFeeLabel));
+    const numCols = hasOtherFeeCol ? 19 : 18;
+    const totalColIdx = hasOtherFeeCol ? 16 : 15;
+    const totalColLetter = hasOtherFeeCol ? "P" : "O";
+    const lastFeeLetter = hasOtherFeeCol ? "O" : "N";
+    const noteColIdx = hasOtherFeeCol ? 17 : 16;
+    const misaInvColIdx = hasOtherFeeCol ? 18 : 17;
+    const misaAmtColIdx = hasOtherFeeCol ? 19 : 18;
 
-    const colWidths = [15, 13, 18, 14, 12, 10, 10, 10, 12, 16, 16, 13, 12, 12, 16, 40, 14, 15];
+    const colWidths = [15, 13, 18, 14, 12, 10, 10, 10, 12, 16, 16, 13, 12, 12];
+    if (hasOtherFeeCol) colWidths.push(14);
+    colWidths.push(16, 40, 14, 15);
     ws.columns = colWidths.map((w) => ({ width: w, style: { font: { name: "Times New Roman", size: 11 } } }));
 
-    const G = "FF64748B";
+    // Viền khung đen chuẩn chứng từ (#000000)
+    const G = "FF000000";
     const ln = (c) => ({ style: "thin", color: { argb: c } });
     const bd = { top: ln(G), left: ln(G), bottom: ln(G), right: ln(G) };
     const ft = (z = 11, b = false, i = false, c = null) => ({
@@ -1901,25 +2086,25 @@
     const fill = (a) => ({ type: "pattern", pattern: "solid", fgColor: { argb: a } });
     const BASE_ROW_PT = 28;
 
-    // Tiêu đề A1:R3 (3 dòng gộp, căn giữa, 22pt đậm, chiều cao 28 mỗi dòng)
+    // Tiêu đề A1:R3 (hoặc A1:S3 nếu có Phí khác)
     const r1 = ws.addRow([sjState.title || "BẢNG TỔNG HỢP PHÁT SINH"]);
     const r2 = ws.addRow([]);
     const r3 = ws.addRow([]);
     r1.height = BASE_ROW_PT;
     r2.height = BASE_ROW_PT;
     r3.height = BASE_ROW_PT;
-    ws.mergeCells(1, 1, 3, 18);
+    ws.mergeCells(1, 1, 3, numCols);
     const tc = r1.getCell(1);
     tc.font = ft(22, true);
     tc.alignment = { horizontal: "center", vertical: "middle" };
     [r1, r2, r3].forEach((rr) => {
-      for (let c = 1; c <= 18; c++) rr.getCell(c).border = bd;
+      for (let c = 1; c <= numCols; c++) rr.getCell(c).border = bd;
     });
 
     // Row 4: Header nhóm (#FDEADA, #E0F2FE, #FEF3C7, #FDEADA) | Row 5: Header cột (nền trắng)
     const ghRow = ws.addRow([]);
     ghRow.height = BASE_ROW_PT;
-    const chRow = ws.addRow([
+    const colHeaders = [
       "Booking Ref",
       "Shipment",
       "Booking",
@@ -1934,19 +2119,18 @@
       "Gửi Vỏ",
       "Tenda",
       "Cao tốc",
-      "Tổng trả",
-      "NOTE",
-      "Hoá đơn Misa",
-      "Tiền Misa",
-    ]);
+    ];
+    if (hasOtherFeeCol) colHeaders.push("Phí khác");
+    colHeaders.push("Tổng trả", "NOTE", "Hoá đơn Misa", "Tiền Misa");
+    const chRow = ws.addRow(colHeaders);
     chRow.height = BASE_ROW_PT;
     ws.pageSetup.printTitlesRow = `${ghRow.number}:${chRow.number}`;
 
     const headerGroups = [
       { title: "Thông tin lô hàng", start: 1, span: 6, bg: "FFFDEADA" },
       { title: "Thời gian xe", start: 7, span: 3, bg: "FFE0F2FE" },
-      { title: "Chi phí phát sinh", start: 10, span: 7, bg: "FFFEF3C7" },
-      { title: "Misa", start: 17, span: 2, bg: "FFFDEADA" },
+      { title: "Chi phí phát sinh", start: 10, span: hasOtherFeeCol ? 8 : 7, bg: "FFFEF3C7" },
+      { title: "Misa", start: misaInvColIdx, span: 2, bg: "FFFDEADA" },
     ];
     headerGroups.forEach((g) => {
       if (g.span > 1) ws.mergeCells(ghRow.number, g.start, ghRow.number, g.start + g.span - 1);
@@ -1959,7 +2143,7 @@
         ghRow.getCell(c).border = bd;
       }
     });
-    for (let c = 1; c <= 18; c++) {
+    for (let c = 1; c <= numCols; c++) {
       const cell = chRow.getCell(c);
       cell.font = ft(11, true);
       cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
@@ -1969,12 +2153,12 @@
     const totalFormulaRefs = [];
 
     groups.forEach((grp) => {
-      // Dòng Ngày: KHÔNG merge A:R — đặt chữ ngày căn giữa ở cột A, toàn hàng A..R tô nền #EBF1DE (chuẩn mẫu 09.NOV - 23.NOV)
+      // Dòng Ngày: KHÔNG merge — đặt chữ ngày căn giữa ở cột A, toàn hàng tô nền #EBF1DE
       const dRow = ws.addRow([grp.dateLabel]);
       dRow.height = BASE_ROW_PT;
       dRow.getCell(1).font = ft(11, true);
       dRow.getCell(1).alignment = { horizontal: "center", vertical: "middle" };
-      for (let c = 1; c <= 18; c++) {
+      for (let c = 1; c <= numCols; c++) {
         const dc = dRow.getCell(c);
         dc.fill = fill("FFEBF1DE");
         dc.border = bd;
@@ -2075,24 +2259,27 @@
 
             setC(13, lc.tendaFee ? lc.tendaFee : null, "right", false, lc.tendaFee ? "#,##0" : null);
             setC(14, lc.tollFee ? lc.tollFee : null, "right", false, lc.tollFee ? xlsxFmt(lc.tollFee) : null);
-            setC(15, { formula: `ROUND(SUM(J${rn}:N${rn}),3)`, result: lc.totalFee }, "right", true, xlsxFmt(lc.totalFee));
-            totalFormulaRefs.push(`O${rn}`);
+            if (hasOtherFeeCol) {
+              setC(15, lc.otherFee ? lc.otherFee : null, "right", false, lc.otherFee ? xlsxFmt(lc.otherFee) : null);
+            }
+            setC(totalColIdx, { formula: `ROUND(SUM(J${rn}:${lastFeeLetter}${rn}),3)`, result: lc.totalFee }, "right", true, xlsxFmt(lc.totalFee));
+            totalFormulaRefs.push(`${totalColLetter}${rn}`);
           } else {
-            for (let col = 10; col <= 15; col++) setC(col, null);
+            for (let col = 10; col <= totalColIdx; col++) setC(col, null);
           }
 
-          // NOTE & Misa (cột 16..18): giữ merge khi combine
+          // NOTE & Misa: giữ merge khi combine
           const showMetaCells = expanded.splitCosts || idx === 0;
           if (showMetaCells) {
-            setC(16, lc.note || "", "center");
+            setC(noteColIdx, lc.note || "", "center");
 
             const misaInv = expanded.splitCosts ? (trip.lineMisa?.[idx]?.inv ?? (idx === 0 ? trip.misaInvoice : "")) : (trip.misaInvoice || "");
             const misaAmtRaw = expanded.splitCosts ? (trip.lineMisa?.[idx]?.amt ?? (idx === 0 ? trip.misaAmount : "")) : (trip.misaAmount || "");
             const misaNum = parseFloat(String(misaAmtRaw || "").replace(/,/g, ""));
-            setC(17, misaInv || "");
-            setC(18, !isNaN(misaNum) && misaNum > 0 ? misaNum : (misaAmtRaw || ""), "right", false, !isNaN(misaNum) && misaNum > 0 ? xlsxFmt(misaNum) : null);
+            setC(misaInvColIdx, misaInv || "");
+            setC(misaAmtColIdx, !isNaN(misaNum) && misaNum > 0 ? misaNum : (misaAmtRaw || ""), "right", false, !isNaN(misaNum) && misaNum > 0 ? xlsxFmt(misaNum) : null);
           } else {
-            for (let col = 16; col <= 18; col++) setC(col, null);
+            for (let col = noteColIdx; col <= misaAmtColIdx; col++) setC(col, null);
           }
         });
 
@@ -2106,7 +2293,7 @@
             ws.mergeCells(startRowNum, 9, endRowNum, 9);
           }
           if (expanded.mergeMeta) {
-            for (let col = 16; col <= 18; col++) {
+            for (let col = noteColIdx; col <= misaAmtColIdx; col++) {
               ws.mergeCells(startRowNum, col, endRowNum, col);
             }
           }
@@ -2114,24 +2301,26 @@
       });
     });
 
-    // Bảng Thuế 3 dòng nằm ngay dưới cột Tổng trả (cột 12-14 nhãn | cột 15 = O số tiền), nền trắng đúng mẫu & làm tròn 0
+    // Bảng Thuế 3 dòng nằm ngay dưới cột Tổng trả, nền trắng đúng mẫu & làm tròn 0
     const firstDataRow = chRow.number + 1;
     const lastDataRow = ws.rowCount;
     ws.addRow([]).height = 14;
-    const sumFormulaExpr = totalFormulaRefs.length ? `ROUND(SUM(O${firstDataRow}:O${lastDataRow}),0)` : "0";
+    const sumFormulaExpr = totalFormulaRefs.length ? `ROUND(SUM(${totalColLetter}${firstDataRow}:${totalColLetter}${lastDataRow}),0)` : "0";
+    const vatLblStart = totalColIdx - 3;
+    const vatLblEnd = totalColIdx - 1;
     const addVatBoxRow = (labelRich, valOrFormula, numFmtStr) => {
       const r = ws.addRow([]);
       r.height = BASE_ROW_PT;
-      ws.mergeCells(r.number, 12, r.number, 14);
-      const lc = r.getCell(12);
+      ws.mergeCells(r.number, vatLblStart, r.number, vatLblEnd);
+      const lc = r.getCell(vatLblStart);
       lc.value = labelRich;
       lc.alignment = { horizontal: "right", vertical: "middle" };
-      const vc = r.getCell(15);
+      const vc = r.getCell(totalColIdx);
       vc.value = valOrFormula;
       vc.font = ft(11, true);
       vc.alignment = { horizontal: "right", vertical: "middle" };
       vc.numFmt = numFmtStr;
-      for (let c = 12; c <= 15; c++) {
+      for (let c = vatLblStart; c <= totalColIdx; c++) {
         r.getCell(c).border = bd;
       }
       return r;
@@ -2146,18 +2335,18 @@
       const rateStr = String(round3(sum.vatRate));
       const vatRow = addVatBoxRow(
         rt([`Thuế suất GTGT ${rateStr}% `], [`(VAT ${rateStr}%)`, 11, false, true], [":"]),
-        { formula: `ROUND(O${subRow.number}*${round3(sum.vatRate) / 100},0)`, result: sum.vatTax },
+        { formula: `ROUND(${totalColLetter}${subRow.number}*${round3(sum.vatRate) / 100},0)`, result: sum.vatTax },
         "#,##0"
       );
       addVatBoxRow(
         rt(["Tổng sau thuế "], ["(Total payment)", 11, false, true], [":"]),
-        { formula: `ROUND(O${subRow.number}+O${vatRow.number},0)`, result: sum.grandTotal },
+        { formula: `ROUND(${totalColLetter}${subRow.number}+${totalColLetter}${vatRow.number},0)`, result: sum.grandTotal },
         "#,##0"
       );
     } else {
       addVatBoxRow(
         rt(["Tổng sau thuế "], ["(Total payment)", 11, false, true], [":"]),
-        { formula: `O${subRow.number}`, result: sum.grandTotal },
+        { formula: `${totalColLetter}${subRow.number}`, result: sum.grandTotal },
         "#,##0"
       );
     }
@@ -2205,27 +2394,27 @@
             </div>
           </div>
 
-          <!-- Mega-panel sổ ngang gọn gàng cho Cài đặt kỳ & Tiện ích (không bày bừa trên màn hình chính) -->
+          <!-- Mega-panel sổ ngang gọn gàng -->
           <div id="sjQuickMenu" class="sj-mega-panel" hidden>
             <div class="sj-mega-grid">
               <div class="sj-mega-col">
                 <div class="sj-mega-title">Thông tin bảng kê</div>
                 <label class="sj-field">
-                  <span>Tiêu đề hiển thị trên bảng kê</span>
-                  <input id="sjTitle" type="text" value="${esc(sjState.title)}" placeholder="VD: BẢNG TỔNG HỢP PHÁT SINH">
+                  <span>Tiêu đề</span>
+                  <input id="sjTitle" type="text" value="${esc(sjState.title)}" placeholder="BẢNG TỔNG HỢP PHÁT SINH">
                 </label>
                 <label class="sj-field">
-                  <span>Tên Sheet Excel (để trống tự lấy ngày đầu – cuối)</span>
-                  <input id="sjSheetName" type="text" value="${esc(sjState.sheetName)}" placeholder="Sheet: ${esc(autoSheetName(sjState.trips))}">
+                  <span>Tên Sheet</span>
+                  <input id="sjSheetName" type="text" value="${esc(sjState.sheetName)}" placeholder="${esc(autoSheetName(sjState.trips))}">
                 </label>
               </div>
 
               <div class="sj-mega-col">
-                <div class="sj-mega-title">Thuế VAT & Biểu giá</div>
+                <div class="sj-mega-title">VAT & Tariff</div>
                 <div class="sj-mega-vat-row">
                   <label class="check-inline">
                     <input id="sjVatOn" type="checkbox" ${sjState.vatOn ? "checked" : ""}>
-                    <span>Áp dụng thuế GTGT (VAT)</span>
+                    <span>Tính thuế VAT</span>
                   </label>
                   <div class="sj-mega-rate">
                     <input id="sjVatRate" type="number" min="0" max="100" step="0.5" value="${esc(sjState.vatRate)}">
@@ -2233,19 +2422,19 @@
                   </div>
                 </div>
                 <div class="sj-mega-factory-box">
-                  <span class="sj-mega-hint">Nhà máy Tariff mặc định: <b id="sjMegaFactoryName">${esc(getTariff(sjState.defaultFactory).local)}</b></span>
-                  <button type="button" class="sj-mega-link" id="sjQuickGoTariff">Mở trang Bảng giá Tariff →</button>
+                  <span class="sj-mega-hint">Nhà máy: <b id="sjMegaFactoryName">${esc(getTariff(sjState.defaultFactory).local)}</b></span>
+                  <button type="button" class="sj-mega-link" id="sjQuickGoTariff">Mở Bảng giá Tariff →</button>
                 </div>
               </div>
 
               <div class="sj-mega-col">
-                <div class="sj-mega-title">Sao lưu & Dữ liệu nhanh</div>
+                <div class="sj-mega-title">Dữ liệu & Sao lưu</div>
                 <div class="sj-mega-actions">
-                  <button type="button" class="sj-mega-link" id="sjQuickImportXlsx">Nạp lại từ file Excel (.xlsx)</button>
-                  <button type="button" class="sj-mega-link" id="sjQuickExportJson">Xuất file sao lưu (.json)</button>
-                  <button type="button" class="sj-mega-link" id="sjQuickImportJson">Khôi phục từ file (.json)</button>
-                  <button type="button" class="sj-mega-link" id="sjLoadSample">Nạp bộ ví dụ mẫu</button>
-                  <button type="button" class="sj-mega-link danger" id="sjClearAll">Xoá bảng kê đang làm (tự sao lưu)</button>
+                  <button type="button" class="sj-mega-link" id="sjQuickImportXlsx">Nạp Excel (.xlsx)</button>
+                  <button type="button" class="sj-mega-link" id="sjQuickExportJson">Sao lưu (.json)</button>
+                  <button type="button" class="sj-mega-link" id="sjQuickImportJson">Khôi phục (.json)</button>
+                  <button type="button" class="sj-mega-link" id="sjLoadSample">Dữ liệu mẫu</button>
+                  <button type="button" class="sj-mega-link danger" id="sjClearAll">Xoá bảng kê</button>
                 </div>
               </div>
             </div>
@@ -2255,251 +2444,262 @@
           <input id="sjXlsxImportFile" type="file" accept=".xlsx,.xls" hidden>
         </div>
 
-        <!-- ==================== TRANG CON 1: LÀM BẢNG KÊ (2 KHU VỰC RÀNH MẠCH) ==================== -->
+        <!-- ==================== TRANG CON 1: LÀM BẢNG KÊ ==================== -->
         <div id="sjPageWork" class="sj-subpage">
           <!-- Dải chỉ số tổng kết 1 dòng tinh giản -->
           <div id="sjKpis" class="sj-summary-strip"></div>
 
-          <!-- KHU VỰC 01: NHẬP PHÁT SINH (Gộp liền mạch Thông tin chuyến + Chi phí phát sinh) -->
+          <!-- KHU VỰC 01: NHẬP CHUYẾN (Có thể thu gọn để nhường tối đa không gian cho bảng dữ liệu) -->
           <section class="sj-card sj-composer">
             <div class="sj-card-head">
               <div class="sj-section-id">
                 <span class="sj-step-num">01</span>
-                <strong id="sjFormModeTitle">Nhập chuyến phát sinh</strong>
+                <strong id="sjFormModeTitle">Nhập chuyến</strong>
                 <span id="sjModeBadge" class="sj-pill">Mới</span>
                 <span id="sjDetectHint" class="sj-detect-hint"></span>
               </div>
               <div class="sj-head-right">
                 <div class="sj-mode-switch" role="tablist" aria-label="Chế độ nhập liệu">
-                  <button type="button" class="sj-mode-btn on" data-sj-mode="form">Nhập từng chuyến</button>
-                  <button type="button" class="sj-mode-btn" data-sj-mode="batch">Dán từ Excel</button>
+                  <button type="button" class="sj-mode-btn on" data-sj-mode="form">Nhập lẻ</button>
+                  <button type="button" class="sj-mode-btn" data-sj-mode="batch">Dán Excel</button>
                 </div>
+                <button type="button" class="sj-info-dot" title="Mẹo: Nhập nhiều xe cách nhau dấu cách (VD: 5T 1.25T 40HC) hoặc dán nhiều dòng ở chế độ Dán Excel.">?</button>
                 <button type="button" class="sj-quiet-btn" id="sjResetForm">Làm mới</button>
+                <button type="button" class="sj-quiet-btn" id="sjToggleComposer" aria-expanded="true">Thu gọn ▴</button>
               </div>
             </div>
 
-            <!-- Thanh chọn Ngày đang làm việc (tinh gọn, rõ ràng, chống nhầm ngày) -->
-            <div class="sj-date-bar">
-              <div class="sj-date-bar-main">
-                <span class="sj-date-bar-lbl">Ngày đang nhập</span>
-                <div class="sj-date-stepper">
-                  <button type="button" class="sj-step-btn" id="sjDatePrev" title="Lùi 1 ngày">◀</button>
-                  <input id="sjDate" class="sj-date-hero-inp" type="text" placeholder="12.NOV" aria-label="Ngày đang làm việc">
-                  <input id="sjDatePicker" class="sj-date-picker-native" type="date" aria-label="Chọn ngày từ lịch" title="Chọn nhanh từ lịch">
-                  <button type="button" class="sj-step-btn" id="sjDateNext" title="Tăng 1 ngày">▶</button>
-                  <button type="button" class="sj-step-btn sj-today-btn" id="sjDateToday">Hôm nay</button>
-                </div>
-                <span id="sjDateBarStatus" class="sj-date-bar-status"></span>
-              </div>
-              <div id="sjDateChips" class="sj-date-chips"></div>
-            </div>
-
-            <!-- Chế độ A: Form chi tiết (hỗ trợ nhiều loại xe / FCL+LCL lẫn nhau) -->
-            <div id="sjFormWrap" class="sj-composer-body">
-              <div class="sj-form-grid-v2">
-                <label class="sj-field">
-                  <span>Booking Ref</span>
-                  <textarea id="sjBookingRefs" rows="1" class="sj-multi" placeholder="VD: SE1809260288"></textarea>
-                </label>
-                <label class="sj-field">
-                  <span>Shipment</span>
-                  <textarea id="sjShipments" rows="1" class="sj-multi" placeholder="VD: S02315494"></textarea>
-                </label>
-                <label class="sj-field">
-                  <span>Số Booking</span>
-                  <textarea id="sjBookings" rows="1" class="sj-multi" placeholder="VD: WAL076N05527HN0"></textarea>
-                </label>
-                <label class="sj-field">
-                  <span>Số Cont</span>
-                  <textarea id="sjConts" rows="1" class="sj-multi" placeholder="VD: FSCU5960847"></textarea>
-                </label>
-
-                <div class="sj-field">
-                  <span>Type of Truck</span>
-                  <div class="sj-truck-combo">
-                    <input id="sjTruckCode" type="text" class="sj-multi-inline" placeholder="VD: 8T · hoặc 5T 1.25T 40HC" aria-label="Type of Truck">
-                    <select id="sjTruckQuick" class="sj-truck-quick" aria-label="Chọn nhanh loại xe" title="Chọn nhanh 1 loại xe / Cont">
-                      <option value="">Chọn</option>
-                      ${buildVehicleOptionsHtml("")}
-                    </select>
+            <div id="sjComposerBody">
+              <!-- Thanh chọn Ngày gọn -->
+              <div class="sj-date-bar">
+                <div class="sj-date-bar-main">
+                  <span class="sj-date-bar-lbl">Ngày</span>
+                  <div class="sj-date-stepper">
+                    <button type="button" class="sj-step-btn" id="sjDatePrev" title="Lùi 1 ngày">◀</button>
+                    <input id="sjDate" class="sj-date-hero-inp" type="text" placeholder="12.NOV" aria-label="Ngày làm việc">
+                    <input id="sjDatePicker" class="sj-date-picker-native" type="date" aria-label="Chọn từ lịch" title="Chọn từ lịch">
+                    <button type="button" class="sj-step-btn" id="sjDateNext" title="Tăng 1 ngày">▶</button>
+                    <button type="button" class="sj-step-btn sj-today-btn" id="sjDateToday">Hôm nay</button>
                   </div>
+                  <span id="sjDateBarStatus" class="sj-date-bar-status"></span>
                 </div>
-                <label class="sj-field">
-                  <span>Volume</span>
-                  <textarea id="sjVolumes" rows="1" class="sj-multi" placeholder="VD: 5.571 hoặc 40GP 40HC"></textarea>
-                </label>
-                <label class="sj-field">
-                  <span>Giờ vào (In)</span>
-                  <input id="sjInTimes" type="text" placeholder="VD: 08:19">
-                </label>
-                <label class="sj-field">
-                  <span>Giờ ra (Out)</span>
-                  <input id="sjOutTimes" type="text" placeholder="VD: 16:40">
-                </label>
-
-                <div class="sj-check-row sj-span-4">
-                  <label class="check-inline">
-                    <input id="sjNextDay" type="checkbox">
-                    <span>Ra ngày hôm sau</span>
-                  </label>
-                  <label class="check-inline">
-                    <input id="sjDeductLunch" type="checkbox" checked>
-                    <span>Trừ nghỉ trưa (12h–13h)</span>
-                  </label>
-                  <span class="sj-form-tip">Gõ nhiều xe cách dấu cách (<code>5T 1.25T 40HC</code>) hoặc dán cỡ Cont ở <code>Volume</code> để tự tách chuyến.</span>
-                </div>
-              </div>
-            </div>
-
-            <!-- Chi phí phát sinh (liền khối ngay trong khu 01, phân tách bằng đường kẻ mảnh) -->
-            <div id="sjFeesCard" class="sj-fees-section">
-              <div class="sj-subhead">
-                <div class="sj-subhead-left">
-                  <span class="sj-subhead-title">Chi phí phát sinh</span>
-                  <span id="sjCalcExplain" class="sj-calc-summary"></span>
-                </div>
-                <button type="button" class="link-btn" id="sjRecalcAuto">Tính lại theo giờ</button>
+                <div id="sjDateChips" class="sj-date-chips"></div>
               </div>
 
-              <div class="sj-fees-grid">
-                <div class="sj-fee-item">
+              <!-- Chế độ A: Form chi tiết -->
+              <div id="sjFormWrap" class="sj-composer-body">
+                <div class="sj-form-grid-v2">
+                  <label class="sj-field">
+                    <span>Booking Ref</span>
+                    <textarea id="sjBookingRefs" rows="1" class="sj-multi" placeholder="SE1809260288"></textarea>
+                  </label>
+                  <label class="sj-field">
+                    <span>Shipment</span>
+                    <textarea id="sjShipments" rows="1" class="sj-multi" placeholder="S02315494"></textarea>
+                  </label>
+                  <label class="sj-field">
+                    <span>Booking</span>
+                    <textarea id="sjBookings" rows="1" class="sj-multi" placeholder="WAL076N05527HN0"></textarea>
+                  </label>
+                  <label class="sj-field">
+                    <span>Cont No.</span>
+                    <textarea id="sjConts" rows="1" class="sj-multi" placeholder="FSCU5960847"></textarea>
+                  </label>
+
                   <div class="sj-field">
-                    <span>Tenda</span>
-                    <label class="sj-tenda-toggle">
-                      <input id="sjTendaOn" type="checkbox" checked>
-                      <span>Áp dụng Tenda</span>
-                    </label>
-                  </div>
-                  <small id="sjTendaAmt" class="sj-fee-amt">1,000,000 đ</small>
-                </div>
-
-                <div class="sj-fee-item">
-                  <label class="sj-field">
-                    <span>Phát sinh chuyến (4h = 1 Truck)</span>
-                    <input id="sjExtraTrucks" type="number" min="0" max="10" step="1" value="0">
-                  </label>
-                  <small id="sjExtraTruckAmt" class="sj-fee-amt">0 đ</small>
-                </div>
-
-                <div class="sj-fee-item">
-                  <label class="sj-field">
-                    <span>Huỷ Xe (1 – 5 Truck)</span>
-                    <select id="sjCancelCount">
-                      <option value="0">Không</option>
-                      <option value="1">1 Truck</option>
-                      <option value="2">2 Truck</option>
-                      <option value="3">3 Truck</option>
-                      <option value="4">4 Truck</option>
-                      <option value="5">5 Truck</option>
-                    </select>
-                  </label>
-                  <small id="sjCancelAmt" class="sj-fee-amt">0 đ</small>
-                </div>
-
-                <div class="sj-fee-item">
-                  <label class="sj-field">
-                    <span>Giờ chờ (tự tính từ In/Out)</span>
-                    <input id="sjWaitHours" type="number" min="0" step="0.5" value="0">
-                  </label>
-                  <small id="sjWaitAmt" class="sj-fee-amt">0 đ</small>
-                </div>
-
-                <div class="sj-fee-item">
-                  <label class="sj-field">
-                    <span>Lưu ca / Overnight (đêm)</span>
-                    <input id="sjOvernightCount" type="number" min="0" max="10" step="1" value="0">
-                  </label>
-                  <small id="sjOvernightAmt" class="sj-fee-amt">0 đ</small>
-                </div>
-
-                <div class="sj-fee-item sj-shell-range">
-                  <div class="sj-field">
-                    <span>Gửi vỏ (Từ ngày → Đến ngày)</span>
-                    <div class="sj-date-pair">
-                      <input id="sjShellFrom" type="date" aria-label="Gửi vỏ từ ngày">
-                      <span>→</span>
-                      <input id="sjShellTo" type="date" aria-label="Gửi vỏ đến ngày">
+                    <span>Loại xe</span>
+                    <div class="sj-truck-combo">
+                      <input id="sjTruckCode" type="text" class="sj-multi-inline" placeholder="8T · 40HC" aria-label="Loại xe">
+                      <select id="sjTruckQuick" class="sj-truck-quick" aria-label="Chọn nhanh loại xe" title="Chọn nhanh loại xe / Cont">
+                        <option value="">Chọn</option>
+                        ${buildVehicleOptionsHtml("")}
+                      </select>
                     </div>
                   </div>
-                  <small id="sjShellAmt" class="sj-fee-amt">0 ngày · 0 đ</small>
-                </div>
-
-                <div class="sj-fee-item">
                   <label class="sj-field">
-                    <span>Cao tốc (VND)</span>
-                    <input id="sjTollFee" type="number" min="0" step="1000" value="0">
+                    <span>Volume</span>
+                    <textarea id="sjVolumes" rows="1" class="sj-multi" placeholder="5.571 hoặc 40HC"></textarea>
                   </label>
-                  <small id="sjTollAmt" class="sj-fee-amt">0 đ</small>
-                </div>
-              </div>
+                  <label class="sj-field">
+                    <span>Giờ vào</span>
+                    <input id="sjInTimes" type="text" placeholder="08:19">
+                  </label>
+                  <label class="sj-field">
+                    <span>Giờ ra</span>
+                    <input id="sjOutTimes" type="text" placeholder="16:40">
+                  </label>
 
-              <div class="sj-composer-foot">
-                <label class="sj-field sj-note-field">
-                  <span>NOTE (tự động tổng hợp · không trùng giờ vào/ra)</span>
-                  <input id="sjNote" type="text" placeholder="VD: Tenda + 2 Giờ chờ + 217K Cao tốc">
-                </label>
-                <div class="sj-draft-total">
-                  <small>Tổng chuyến (chưa VAT)</small>
-                  <strong id="sjDraftTotal">0 đ</strong>
-                </div>
-                <div class="sj-submit-wrap">
-                  <button type="button" class="btn btn-primary sj-cta-main" id="sjSaveTripBtn">+ Thêm vào bảng kê</button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Chế độ B: Dán hàng loạt từ Excel -->
-            <div id="sjBatchWrap" class="sj-composer-body" hidden>
-              <div class="sj-batch-top">
-                <label class="sj-field sj-batch-paste-box">
-                  <span>Dán nhiều dòng từ Excel (hỗ trợ lẫn FCL & LCL khác loại xe · cột: Booking Ref | Shipment | Booking | Cont No. | Type of Truck | Volume | In | Out)</span>
-                  <textarea id="sjBatchInput" rows="4" class="sj-multi" placeholder="Copy các dòng từ bảng kê nhà xe (Excel) rồi nhấn Cmd/Ctrl+V vào đây... (có thể kèm dòng Ngày như 12.NOV)"></textarea>
-                </label>
-                <div class="sj-batch-opts">
-                  <label class="check-inline">
-                    <input id="sjBatchDefaultTenda" type="checkbox" checked>
-                    <span>Mặc định bật Tenda (1tr)</span>
-                  </label>
-                  <label class="check-inline">
-                    <input id="sjBatchAutoCombine" type="checkbox" checked>
-                    <span>Tự gộp Combine khi dòng dưới trống loại xe</span>
-                  </label>
-                  <label class="check-inline">
-                    <input id="sjBatchDeductLunch" type="checkbox" checked>
-                    <span>Trừ nghỉ trưa (12h–13h)</span>
-                  </label>
-                  <div class="sj-batch-mini-acts">
-                    <button type="button" class="btn btn-sm btn-ghost" id="sjBatchAddRow">+ Thêm dòng trống</button>
-                    <button type="button" class="btn btn-sm btn-ghost" id="sjBatchClear">Xoá nháp</button>
+                  <div class="sj-check-row sj-span-4">
+                    <label class="check-inline" title="Bật nếu xe ra khỏi nhà máy sau 00:00 ngày hôm sau">
+                      <input id="sjNextDay" type="checkbox">
+                      <span>Qua ngày</span>
+                    </label>
+                    <label class="check-inline" title="Trừ 1 tiếng nghỉ trưa 12:00–13:00 khi tính giờ chờ">
+                      <input id="sjDeductLunch" type="checkbox" checked>
+                      <span>Trừ trưa</span>
+                    </label>
                   </div>
                 </div>
               </div>
-              <div id="sjBatchPreviewArea"></div>
+
+              <!-- Chi phí phát sinh (grid 4 cột cân đối: Hàng 1 = 4 ô · Hàng 2 = 5 ô? Dùng bố cục 4 cột: Tenda, Phát sinh chuyến, Huỷ xe, Giờ chờ | Overnight, Cao tốc, Gửi vỏ (2 cột) | Hoặc tách Phí khác rõ ràng) -->
+              <div id="sjFeesCard" class="sj-fees-section">
+                <div class="sj-subhead">
+                  <div class="sj-subhead-left">
+                    <span class="sj-subhead-title">Chi phí</span>
+                    <span id="sjCalcExplain" class="sj-calc-summary"></span>
+                  </div>
+                  <button type="button" class="link-btn" id="sjRecalcAuto">Tính lại</button>
+                </div>
+
+                <div class="sj-fees-grid">
+                  <div class="sj-fee-item">
+                    <div class="sj-field">
+                      <span>Tenda</span>
+                      <label class="sj-tenda-toggle">
+                        <input id="sjTendaOn" type="checkbox" checked>
+                        <span>Áp dụng</span>
+                      </label>
+                    </div>
+                    <small id="sjTendaAmt" class="sj-fee-amt">1,000,000 đ</small>
+                  </div>
+
+                  <div class="sj-fee-item" title="Cứ 4h chờ phát sinh quy đổi 1 Truck">
+                    <label class="sj-field">
+                      <span>Phát sinh chuyến</span>
+                      <input id="sjExtraTrucks" type="number" min="0" max="10" step="1" value="0">
+                    </label>
+                    <small id="sjExtraTruckAmt" class="sj-fee-amt">0 đ</small>
+                  </div>
+
+                  <div class="sj-fee-item" title="Chọn 1–5 Truck khi huỷ xe">
+                    <label class="sj-field">
+                      <span>Huỷ xe</span>
+                      <select id="sjCancelCount">
+                        <option value="0">Không</option>
+                        <option value="1">1 Truck</option>
+                        <option value="2">2 Truck</option>
+                        <option value="3">3 Truck</option>
+                        <option value="4">4 Truck</option>
+                        <option value="5">5 Truck</option>
+                      </select>
+                    </label>
+                    <small id="sjCancelAmt" class="sj-fee-amt">0 đ</small>
+                  </div>
+
+                  <div class="sj-fee-item" title="Tự tính từ Giờ vào / Giờ ra theo mốc làm tròn 55 phút">
+                    <label class="sj-field">
+                      <span>Giờ chờ</span>
+                      <input id="sjWaitHours" type="number" min="0" step="0.5" value="0">
+                    </label>
+                    <small id="sjWaitAmt" class="sj-fee-amt">0 đ</small>
+                  </div>
+
+                  <div class="sj-fee-item" title="Lưu ca qua đêm (× 0.8 đơn giá chuyến)">
+                    <label class="sj-field">
+                      <span>Overnight</span>
+                      <input id="sjOvernightCount" type="number" min="0" max="10" step="1" value="0">
+                    </label>
+                    <small id="sjOvernightAmt" class="sj-fee-amt">0 đ</small>
+                  </div>
+
+                  <div class="sj-fee-item sj-shell-range" title="1,800,000 đ/ngày · đếm đủ cả ngày đầu và ngày cuối">
+                    <div class="sj-field">
+                      <span>Gửi vỏ</span>
+                      <div class="sj-date-pair">
+                        <input id="sjShellFrom" type="date" aria-label="Gửi vỏ từ ngày">
+                        <span>→</span>
+                        <input id="sjShellTo" type="date" aria-label="Gửi vỏ đến ngày">
+                      </div>
+                    </div>
+                    <small id="sjShellAmt" class="sj-fee-amt">0 ngày · 0 đ</small>
+                  </div>
+
+                  <div class="sj-fee-item" title="Nhập số tiền hoặc viết tắt, VD: 163k → 163K Cao Tốc">
+                    <label class="sj-field">
+                      <span>Cao tốc</span>
+                      <input id="sjTollFee" type="text" inputmode="text" placeholder="VD: 163k">
+                    </label>
+                    <small id="sjTollAmt" class="sj-fee-amt">0 đ</small>
+                  </div>
+
+                  <div class="sj-fee-item sj-other-fee-item" title="Nhập tên phí + số tiền, VD: Phí lấy hàng ngày lễ 500K. Cột Phí khác chỉ hiện khi đủ cả tên và tiền.">
+                    <label class="sj-field">
+                      <span>Phí khác</span>
+                      <input id="sjOtherFee" type="text" placeholder="VD: Phí lấy hàng ngày lễ 500K">
+                    </label>
+                    <small id="sjOtherFeeAmt" class="sj-fee-amt">0 đ</small>
+                  </div>
+                </div>
+
+                <div class="sj-composer-foot">
+                  <label class="sj-field sj-note-field">
+                    <span>NOTE</span>
+                    <input id="sjNote" type="text" placeholder="Tenda + 163K Cao Tốc">
+                  </label>
+                  <div class="sj-draft-total">
+                    <small>Tổng chuyến</small>
+                    <strong id="sjDraftTotal">0 đ</strong>
+                  </div>
+                  <div class="sj-submit-wrap">
+                    <button type="button" class="btn btn-primary sj-cta-main" id="sjSaveTripBtn">+ Thêm chuyến</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Chế độ B: Dán hàng loạt từ Excel -->
+              <div id="sjBatchWrap" class="sj-composer-body" hidden>
+                <div class="sj-batch-top">
+                  <label class="sj-field sj-batch-paste-box">
+                    <span>Dán bảng Excel</span>
+                    <textarea id="sjBatchInput" rows="4" class="sj-multi" placeholder="Copy các dòng từ Excel (Ref | Shipment | Booking | Cont | Truck | Vol | In | Out) rồi dán vào đây..."></textarea>
+                  </label>
+                  <div class="sj-batch-opts">
+                    <label class="check-inline">
+                      <input id="sjBatchDefaultTenda" type="checkbox" checked>
+                      <span>Mặc định Tenda</span>
+                    </label>
+                    <label class="check-inline">
+                      <input id="sjBatchAutoCombine" type="checkbox" checked>
+                      <span>Tự gộp Combine</span>
+                    </label>
+                    <label class="check-inline">
+                      <input id="sjBatchDeductLunch" type="checkbox" checked>
+                      <span>Trừ trưa 12h–13h</span>
+                    </label>
+                    <div class="sj-batch-mini-acts">
+                      <button type="button" class="btn btn-sm btn-ghost" id="sjBatchAddRow">+ Thêm dòng</button>
+                      <button type="button" class="btn btn-sm btn-ghost" id="sjBatchClear">Xoá nháp</button>
+                    </div>
+                  </div>
+                </div>
+                <div id="sjBatchPreviewArea"></div>
+              </div>
             </div>
           </section>
 
-          <!-- KHU VỰC 02: BẢNG KÊ ĐẦU RA, KIỂM SOÁT DỮ LIỆU & LƯU / XUẤT FILE -->
+          <!-- KHU VỰC 02: BẢNG KÊ CHI TIẾT -->
           <section class="sj-card sj-statement-card">
             <div class="sj-statement-top">
               <div class="sj-section-id">
                 <span class="sj-step-num">02</span>
                 <strong>Bảng kê chi tiết</strong>
-                <span id="sjExportFilePreview" class="sj-file-badge" title="Tên file tự động khi bấm Xuất Excel (.xlsx)"></span>
+                <span id="sjExportFilePreview" class="sj-file-badge" title="Tên file tự động khi Xuất Excel"></span>
               </div>
               <div class="sj-statement-bar">
                 <div class="sj-search-box">
-                  <input id="sjSearch" type="search" placeholder="Tìm Booking, SE, Shipment, Cont, Ngày..." value="${esc(searchQuery)}">
+                  <input id="sjSearch" type="search" placeholder="Tìm Booking, Cont, Ngày, NOTE..." value="${esc(searchQuery)}">
                 </div>
                 <div class="sj-export-btns">
                   <button type="button" class="btn btn-sm btn-ghost" id="sjUndoBtn" disabled title="Hoàn tác thao tác vừa làm">Hoàn tác</button>
-                  <button type="button" class="btn btn-sm sj-btn-save-arch" id="sjSaveArchiveBtn" title="Lưu bảng kê hiện tại vào mục Bảng kê đã lưu">Lưu bảng kê</button>
-                  <button type="button" class="btn btn-sm" id="sjPrintBtn">In / Lưu PDF</button>
-                  <button type="button" class="btn btn-primary" id="sjExcelBtn">Xuất Excel (.xlsx)</button>
+                  <button type="button" class="btn btn-sm sj-btn-save-arch" id="sjSaveArchiveBtn" title="Lưu kỳ đang làm">Lưu</button>
+                  <button type="button" class="btn btn-sm" id="sjPrintBtn">In / PDF</button>
+                  <button type="button" class="btn btn-primary" id="sjExcelBtn">Xuất Excel</button>
                 </div>
               </div>
             </div>
 
-            <!-- Thanh Kiểm soát dữ liệu (có nút sổ/thu gọn hiện rõ từng dòng cần rà) -->
+            <!-- Thanh Kiểm soát dữ liệu -->
             <div id="sjAuditBar" class="sj-audit-panel" hidden></div>
 
             <div class="paper sj-paper" id="sjPreview"></div>
@@ -2729,6 +2929,16 @@
     if (entryMode === "batch") renderBatchPreview();
   }
 
+  function updateComposerCollapseUi() {
+    const body = $("#sjComposerBody");
+    const btn = $("#sjToggleComposer");
+    if (body) body.hidden = composerCollapsed;
+    if (btn) {
+      btn.textContent = composerCollapsed ? "Mở rộng ▾" : "Thu gọn ▴";
+      btn.setAttribute("aria-expanded", composerCollapsed ? "false" : "true");
+    }
+  }
+
   function updateDateBarUi() {
     const curLabel = normalizeDateLabel(draft?.date || "") || "";
     const picker = $("#sjDatePicker");
@@ -2741,11 +2951,11 @@
         statusEl.textContent = "Chưa chọn ngày";
         statusEl.className = "sj-date-bar-status warn";
       } else if (!parseDateInfo(curLabel)) {
-        statusEl.textContent = "Định dạng ngày chưa chuẩn (VD: 12.NOV hoặc 12/11)";
+        statusEl.textContent = "Ngày chưa chuẩn";
         statusEl.className = "sj-date-bar-status warn";
       } else {
         const countOnDate = sjState.trips.filter((t) => normalizeDateLabel(t.date) === curLabel).length;
-        statusEl.textContent = countOnDate > 0 ? `Ngày này đang có ${countOnDate} chuyến` : `Ngày mới trong bảng kê`;
+        statusEl.textContent = countOnDate > 0 ? `${countOnDate} chuyến` : `Ngày mới`;
         statusEl.className = "sj-date-bar-status ok";
       }
     }
@@ -2763,13 +2973,11 @@
         }
       });
       if (uniqueDates.length) {
-        chipsEl.innerHTML =
-          `<span class="sj-chips-lbl">Chọn nhanh ngày có sẵn:</span>` +
-          uniqueDates
-            .map(
-              (d) => `<button type="button" class="sj-date-chip ${d === curLabel ? "on" : ""}" data-sj-pick-date="${esc(d)}">${esc(d)}</button>`
-            )
-            .join("");
+        chipsEl.innerHTML = uniqueDates
+          .map(
+            (d) => `<button type="button" class="sj-date-chip ${d === curLabel ? "on" : ""}" data-sj-pick-date="${esc(d)}">${esc(d)}</button>`
+          )
+          .join("");
       } else {
         chipsEl.innerHTML = "";
       }
@@ -2780,7 +2988,7 @@
       const dateSuffix = curLabel ? ` ${curLabel}` : "";
       saveBtn.textContent = editingTripId
         ? `Lưu thay đổi${dateSuffix ? ` (${curLabel})` : ""}`
-        : `+ Thêm vào ngày${dateSuffix || " ..."}`;
+        : `+ Thêm${dateSuffix}`;
     }
   }
 
@@ -2901,19 +3109,27 @@
     setVal("#sjShellFrom", draft.shellFrom || "");
     setVal("#sjShellTo", draft.shellTo || "");
     setChk("#sjTendaOn", draft.tendaOn);
-    setVal("#sjTollFee", draft.tollFee ?? 0);
+    const tollDisplay = draft.tollFeeRaw !== undefined && draft.tollFeeRaw !== "" ? draft.tollFeeRaw : (draft.tollFee ? formatKAmount(draft.tollFee) : "");
+    setVal("#sjTollFee", tollDisplay);
+    const otherDisplay =
+      draft.otherFeeRaw !== undefined && draft.otherFeeRaw !== ""
+        ? draft.otherFeeRaw
+        : draft.otherFeeLabel && draft.otherFee > 0
+        ? `${draft.otherFeeLabel} ${formatKAmount(draft.otherFee) || draft.otherFee}`
+        : "";
+    setVal("#sjOtherFee", otherDisplay);
     setVal("#sjNote", draft.note || "");
 
     const modeTitle = $("#sjFormModeTitle");
     const modeBadge = $("#sjModeBadge");
     if (editingTripId) {
-      if (modeTitle) modeTitle.textContent = "Sửa chuyến phát sinh";
+      if (modeTitle) modeTitle.textContent = "Sửa chuyến";
       if (modeBadge) {
         modeBadge.textContent = "Đang sửa";
         modeBadge.className = "sj-pill edit";
       }
     } else {
-      if (modeTitle) modeTitle.textContent = "Thêm chuyến phát sinh";
+      if (modeTitle) modeTitle.textContent = "Nhập chuyến";
       if (modeBadge) {
         modeBadge.textContent = "Mới";
         modeBadge.className = "sj-pill";
@@ -2992,6 +3208,7 @@
     const sumShell = round3(lineCalcs.reduce((s, c) => s + c.shellFee, 0));
     const sumTenda = round3(lineCalcs.reduce((s, c) => s + c.tendaFee, 0));
     const sumToll = round3(lineCalcs.reduce((s, c) => s + c.tollFee, 0));
+    const sumOther = round3(lineCalcs.reduce((s, c) => s + (c.otherFee || 0), 0));
 
     if ($("#sjExtraTruckAmt")) $("#sjExtraTruckAmt").textContent = `${fmt(sumTruck)} đ`;
     if ($("#sjCancelAmt")) $("#sjCancelAmt").textContent = `${fmt(sumCancel)} đ`;
@@ -3003,6 +3220,20 @@
     }
     if ($("#sjTendaAmt")) $("#sjTendaAmt").textContent = `${fmt(sumTenda)} đ`;
     if ($("#sjTollAmt")) $("#sjTollAmt").textContent = `${fmt(sumToll)} đ`;
+    const otherAmtEl = $("#sjOtherFeeAmt");
+    if (otherAmtEl) {
+      const rawTxt = String(draft.otherFeeRaw || "").trim();
+      if (sumOther > 0 && draft.otherFeeLabel) {
+        otherAmtEl.textContent = `${draft.otherFeeLabel} · ${fmt(sumOther)} đ`;
+        otherAmtEl.className = "sj-fee-amt ok";
+      } else if (rawTxt) {
+        otherAmtEl.textContent = "Cần đủ tên phí + số tiền";
+        otherAmtEl.className = "sj-fee-amt warn";
+      } else {
+        otherAmtEl.textContent = "0 đ";
+        otherAmtEl.className = "sj-fee-amt";
+      }
+    }
     if ($("#sjDraftTotal")) $("#sjDraftTotal").textContent = `${fmt(tripTotal)} đ`;
   }
 
@@ -3010,7 +3241,7 @@
     if (!searchQuery.trim()) return sjState.trips;
     const q = norm(searchQuery);
     return sjState.trips.filter((t) =>
-      [t.date, t.bookingRefsText, t.shipmentsText, t.bookingsText, t.contsText, t.truckCode, t.volumesText, t.note, t.misaInvoice]
+      [t.date, t.bookingRefsText, t.shipmentsText, t.bookingsText, t.contsText, t.truckCode, t.volumesText, t.note, t.otherFeeLabel, t.misaInvoice]
         .map(norm)
         .join(" ")
         .includes(q)
@@ -3022,12 +3253,25 @@
     if (!found) return;
     editingTripId = found.id;
     draft = JSON.parse(JSON.stringify(found));
-    manualLocks = { extraTrucks: true, waitHours: true, overnightCount: true, note: true };
+    if (!draft.tollFeeRaw && draft.tollFee > 0) draft.tollFeeRaw = formatKAmount(draft.tollFee);
+    if (!draft.otherFeeRaw && draft.otherFee > 0 && draft.otherFeeLabel) {
+      draft.otherFeeRaw = `${draft.otherFeeLabel} ${formatKAmount(draft.otherFee) || draft.otherFee}`;
+    }
+    const autoExpected = buildAutoNote(draft).trim();
+    const savedNote = (draft.note || "").trim();
+    manualLocks = {
+      extraTrucks: true,
+      waitHours: true,
+      overnightCount: true,
+      note: Boolean(savedNote && savedNote !== autoExpected),
+    };
+    composerCollapsed = false;
     activeSubPage = "work";
     entryMode = "form";
     showQuickMenu = false;
     updateSubPageUi();
     renderQuickMenuUi();
+    updateComposerCollapseUi();
     updateEntryModeUi();
     syncDraftToForm();
     $("#sjPageWork")?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -3074,19 +3318,19 @@
         <div class="sj-audit-head" id="sjAuditToggle" role="button" tabindex="0" aria-expanded="${auditExpanded ? "true" : "false"}">
           <div class="sj-audit-head-left">
             <span class="sj-audit-dot ok">✓</span>
-            <span>Kiểm soát dữ liệu: <b>Đạt chuẩn</b> · Không phát hiện trùng Booking/Cont, thiếu ngày hay dòng 0 đ.</span>
+            <span>Kiểm soát: <b>Đạt chuẩn</b></span>
           </div>
-          <button type="button" class="sj-audit-toggle-btn">${auditExpanded ? "Thu gọn ▴" : "Chi tiết tiêu chí ▾"}</button>
+          <button type="button" class="sj-audit-toggle-btn">${auditExpanded ? "Thu gọn ▴" : "Tiêu chí ▾"}</button>
         </div>
         ${
           auditExpanded
             ? `<div class="sj-audit-body ok">
                 <div class="sj-audit-checks">
-                  <span>✓ Định dạng ngày hợp lệ</span>
-                  <span>✓ Không trùng Cont FCL</span>
-                  <span>✓ Không trùng Booking LCL</span>
-                  <span>✓ Đủ cặp giờ In/Out</span>
-                  <span>✓ Không có chuyến Tổng trả = 0 đ</span>
+                  <span>✓ Ngày hợp lệ</span>
+                  <span>✓ Không trùng Cont</span>
+                  <span>✓ Không trùng Booking</span>
+                  <span>✓ Đủ giờ In/Out</span>
+                  <span>✓ Tổng trả > 0</span>
                 </div>
               </div>`
             : ""
@@ -3107,10 +3351,10 @@
       <div class="sj-audit-head" id="sjAuditToggle" role="button" tabindex="0" aria-expanded="${auditExpanded ? "true" : "false"}">
         <div class="sj-audit-head-left">
           <span class="sj-audit-dot warn">!</span>
-          <span>Kiểm soát dữ liệu: <b>Cần rà ${audit.issues.length} mục</b></span>
+          <span>Kiểm soát: <b>Cần rà ${audit.issues.length} mục</b></span>
           <div class="sj-audit-tags">${summaryTags}</div>
         </div>
-        <button type="button" class="sj-audit-toggle-btn">${auditExpanded ? "Thu gọn ▴" : "Xem chỗ cần rà ▾"}</button>
+        <button type="button" class="sj-audit-toggle-btn">${auditExpanded ? "Thu gọn ▴" : "Xem chi tiết ▾"}</button>
       </div>
       ${
         auditExpanded
@@ -3124,8 +3368,8 @@
                       <code class="sj-audit-code">${esc(it.code)}</code>
                       <span class="sj-audit-msg">${esc(it.message)}</span>
                       <div class="sj-audit-acts">
-                        ${it.tripId ? `<button type="button" class="sj-op-btn" data-audit-jump="${esc(it.tripId)}">Đi tới dòng</button>` : ""}
-                        ${it.tripId ? `<button type="button" class="sj-op-btn ok" data-audit-edit="${esc(it.tripId)}">Sửa ngay</button>` : ""}
+                        ${it.tripId ? `<button type="button" class="sj-op-btn" data-audit-jump="${esc(it.tripId)}">Đi tới</button>` : ""}
+                        ${it.tripId ? `<button type="button" class="sj-op-btn ok" data-audit-edit="${esc(it.tripId)}">Sửa</button>` : ""}
                       </div>
                     </div>`
                   )
@@ -3157,7 +3401,11 @@
         <div class="sj-metric"><span>${esc(vatLabel)}</span><strong>${fmt(allSum.vatTax)} đ</strong></div>
         <div class="sj-metric-sep"></div>
         <div class="sj-metric total"><span>Tổng sau thuế</span><strong>${fmt(allSum.grandTotal)} đ</strong></div>
-        ${activeArch ? `<div class="sj-active-period-pill" title="Bảng kê đang mở từ kho lưu trữ">Kỳ đang mở: <b>${esc(activeArch.name)}</b></div>` : ""}
+        ${
+          sjState.trips.length > 0
+            ? `<div class="sj-active-period-pill" title="Kỳ bảng kê đang làm việc">Kỳ đang mở: <b>${esc(activeArch ? activeArch.name : autoExportFileName(sjState.trips))}</b></div>`
+            : ""
+        }
       `;
     }
 
@@ -3182,7 +3430,7 @@
     }
 
     renderAuditBar(audit);
-    if ($("#sjPreview")) $("#sjPreview").innerHTML = buildStatementHtml(filteredTrips(), false, audit.flaggedTripIds);
+    if ($("#sjPreview")) $("#sjPreview").innerHTML = buildStatementHtml(filteredTrips(), false, audit.flaggedTripIds, audit);
     if (entryMode === "batch") renderBatchPreview();
   }
 
@@ -3214,6 +3462,10 @@
         shellDays: lc.shellDays || 0,
         tendaOn: !!copy.tendaOn,
         tollFee: lc.tollFee || 0,
+        tollFeeRaw: lc.tollFee > 0 ? formatKAmount(lc.tollFee) : "",
+        otherFeeRaw: lc.otherFee > 0 && lc.otherFeeLabel ? `${lc.otherFeeLabel} ${formatKAmount(lc.otherFee) || lc.otherFee}` : "",
+        otherFeeLabel: lc.otherFeeLabel || "",
+        otherFee: lc.otherFee || 0,
         note: lc.note || "",
         misaInvoice: copy.lineMisa?.[i]?.inv ?? (i === 0 ? copy.misaInvoice || "" : ""),
         misaAmount: copy.lineMisa?.[i]?.amt ?? (i === 0 ? copy.misaAmount || "" : ""),
@@ -3910,7 +4162,33 @@
     bindNumFee("#sjExtraTrucks", "extraTrucks", "extraTrucks");
     bindNumFee("#sjWaitHours", "waitHours", "waitHours");
     bindNumFee("#sjOvernightCount", "overnightCount", "overnightCount");
-    bindNumFee("#sjTollFee", "tollFee", null);
+
+    on("#sjTollFee", "input", (e) => {
+      draft.tollFeeRaw = e.target.value;
+      draft.tollFee = parseVndInput(e.target.value);
+      if (!manualLocks.note) {
+        draft.note = buildAutoNote(draft);
+        if ($("#sjNote")) $("#sjNote").value = draft.note;
+      }
+      updateDraftAmountsUi();
+    });
+
+    on("#sjOtherFee", "input", (e) => {
+      const parsed = parseOtherFeeInput(e.target.value);
+      draft.otherFeeRaw = e.target.value;
+      draft.otherFeeLabel = parsed.active ? parsed.label : "";
+      draft.otherFee = parsed.active ? parsed.amount : 0;
+      if (!manualLocks.note) {
+        draft.note = buildAutoNote(draft);
+        if ($("#sjNote")) $("#sjNote").value = draft.note;
+      }
+      updateDraftAmountsUi();
+    });
+
+    bindClick("#sjToggleComposer", () => {
+      composerCollapsed = !composerCollapsed;
+      updateComposerCollapseUi();
+    });
 
     on("#sjCancelCount", "change", (e) => {
       draft.cancelCount = Math.max(0, parseInt(e.target.value, 10) || 0);
@@ -4113,6 +4391,7 @@
     renderWorkspaceShell();
     bindEvents();
     updateSubPageUi();
+    updateComposerCollapseUi();
     updateEntryModeUi();
     syncDraftToForm();
     renderSunjune();
@@ -4144,6 +4423,10 @@
       batchRowsToTrips,
       auditStatementTrips,
       parseSunjuneXlsxArrayBuffer,
+      parseVndInput,
+      toTitleCaseVi,
+      parseOtherFeeInput,
+      formatKAmount,
       autoExportFileName,
       saveCurrentToArchive,
       openArchiveById,
