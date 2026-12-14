@@ -176,6 +176,9 @@
   let composerCollapsed = false;
   let activeSubPage = "work"; // "work" | "archive" | "tariff"
   let showQuickMenu = false;
+  let showDateCal = false;
+  let calViewYear = new Date().getFullYear();
+  let calViewMonth = new Date().getMonth();
   let auditExpanded = false;
   let tariffSearchQuery = "";
   let archiveFilter = "all"; // "all" | "manual" | "auto"
@@ -2477,7 +2480,17 @@
                   <div class="sj-date-stepper">
                     <button type="button" class="sj-step-btn" id="sjDatePrev" title="Lùi 1 ngày">◀</button>
                     <input id="sjDate" class="sj-date-hero-inp" type="text" placeholder="12.NOV" aria-label="Ngày làm việc">
-                    <input id="sjDatePicker" class="sj-date-picker-native" type="date" aria-label="Chọn từ lịch" title="Chọn từ lịch">
+                    <div class="sj-cal-wrap" id="sjDateCalWrap">
+                      <button type="button" class="sj-step-btn sj-cal-btn" id="sjDatePickerBtn" aria-label="Mở lịch chọn ngày" aria-expanded="false" title="Mở lịch chọn ngày">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                          <line x1="16" y1="2" x2="16" y2="6"></line>
+                          <line x1="8" y1="2" x2="8" y2="6"></line>
+                          <line x1="3" y1="10" x2="21" y2="10"></line>
+                        </svg>
+                      </button>
+                      <div id="sjDateCalPop" class="sj-cal-pop" role="dialog" aria-label="Lịch chọn ngày" hidden></div>
+                    </div>
                     <button type="button" class="sj-step-btn" id="sjDateNext" title="Tăng 1 ngày">▶</button>
                     <button type="button" class="sj-step-btn sj-today-btn" id="sjDateToday">Hôm nay</button>
                   </div>
@@ -2939,12 +2952,96 @@
     }
   }
 
+  function closeDateCal() {
+    showDateCal = false;
+    const pop = $("#sjDateCalPop");
+    if (pop) pop.hidden = true;
+    const btn = $("#sjDatePickerBtn");
+    if (btn) {
+      btn.classList.remove("on");
+      btn.setAttribute("aria-expanded", "false");
+    }
+  }
+
+  function renderDateCal() {
+    const pop = $("#sjDateCalPop");
+    const btn = $("#sjDatePickerBtn");
+    if (!pop) return;
+    pop.hidden = !showDateCal;
+    if (btn) {
+      btn.classList.toggle("on", showDateCal);
+      btn.setAttribute("aria-expanded", showDateCal ? "true" : "false");
+    }
+    if (!showDateCal) return;
+
+    const pad = (n) => String(n).padStart(2, "0");
+    const todayStr = todayIso();
+    const curLabel = normalizeDateLabel(draft?.date || "");
+    const selectedIso = parseDateInfo(curLabel) ? shortDateToIso(curLabel) : "";
+
+    const tripDates = new Set();
+    sjState.trips.forEach((t) => {
+      const lbl = normalizeDateLabel(t.date);
+      if (lbl) tripDates.add(lbl);
+    });
+
+    const firstDow = (new Date(calViewYear, calViewMonth, 1).getDay() + 6) % 7; // T2 = 0 .. CN = 6
+    const daysInMonth = new Date(calViewYear, calViewMonth + 1, 0).getDate();
+    const totalCells = Math.ceil((firstDow + daysInMonth) / 7) * 7;
+
+    const cellsHtml = [];
+    for (let i = 0; i < totalCells; i++) {
+      const d = new Date(calViewYear, calViewMonth, 1 - firstDow + i);
+      const y = d.getFullYear();
+      const m = d.getMonth();
+      const day = d.getDate();
+      const iso = `${y}-${pad(m + 1)}-${pad(day)}`;
+      const shortLbl = `${pad(day)}.${MONTHS_EN[m]}`;
+      const cls = [
+        "sj-cal-day",
+        m !== calViewMonth ? "is-out" : "",
+        iso === todayStr ? "is-today" : "",
+        iso === selectedIso ? "is-sel" : "",
+        tripDates.has(shortLbl) ? "has-trip" : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      cellsHtml.push(`<button type="button" class="${cls}" data-cal-iso="${iso}">${day}</button>`);
+    }
+
+    pop.innerHTML = `
+      <div class="sj-cal-head">
+        <button type="button" class="sj-cal-nav" data-cal-nav="-1" title="Tháng trước">◀</button>
+        <strong class="sj-cal-month">Tháng ${calViewMonth + 1}, ${calViewYear}</strong>
+        <button type="button" class="sj-cal-nav" data-cal-nav="1" title="Tháng sau">▶</button>
+        <button type="button" class="sj-cal-close" data-cal-close="1" title="Đóng lịch" aria-label="Đóng lịch">×</button>
+      </div>
+      <div class="sj-cal-dow">
+        <span>T2</span><span>T3</span><span>T4</span><span>T5</span><span>T6</span><span>T7</span><span>CN</span>
+      </div>
+      <div class="sj-cal-grid">${cellsHtml.join("")}</div>
+      <div class="sj-cal-foot">
+        <button type="button" class="sj-cal-foot-btn" data-cal-today="1">Hôm nay</button>
+        <button type="button" class="sj-cal-foot-btn" data-cal-close="1">Đóng</button>
+      </div>
+    `;
+  }
+
+  function openDateCal() {
+    const curLabel = normalizeDateLabel(draft?.date || "");
+    const baseIso = parseDateInfo(curLabel) ? shortDateToIso(curLabel) : todayIso();
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(baseIso);
+    if (m) {
+      calViewYear = +m[1];
+      calViewMonth = +m[2] - 1;
+    }
+    showDateCal = true;
+    renderDateCal();
+  }
+
   function updateDateBarUi() {
     const curLabel = normalizeDateLabel(draft?.date || "") || "";
-    const picker = $("#sjDatePicker");
-    if (picker && document.activeElement !== picker && parseDateInfo(curLabel)) {
-      picker.value = shortDateToIso(curLabel);
-    }
+    if (showDateCal) renderDateCal();
     const statusEl = $("#sjDateBarStatus");
     if (statusEl) {
       if (!curLabel) {
@@ -3699,11 +3796,19 @@
         showQuickMenu = false;
         renderQuickMenuUi();
       }
+      if (showDateCal && !e.target?.closest?.("#sjDateCalWrap")) {
+        closeDateCal();
+      }
     });
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && showQuickMenu) {
-        showQuickMenu = false;
-        renderQuickMenuUi();
+      if (e.key === "Escape") {
+        if (showQuickMenu) {
+          showQuickMenu = false;
+          renderQuickMenuUi();
+        }
+        if (showDateCal) {
+          closeDateCal();
+        }
       }
     });
 
@@ -3941,25 +4046,58 @@
         updateDateBarUi();
       }
     });
-    on("#sjDatePicker", "change", (e) => {
-      const lbl = formatShortDate(e.target.value);
-      if (lbl) {
-        draft.date = lbl;
-        if ($("#sjDate")) $("#sjDate").value = lbl;
+    bindClick("#sjDatePickerBtn", (e) => {
+      e?.stopPropagation?.();
+      if (showDateCal) closeDateCal();
+      else openDateCal();
+    });
+    on("#sjDateCalPop", "click", (e) => {
+      e.stopPropagation();
+      const navBtn = e.target.closest("[data-cal-nav]");
+      if (navBtn) {
+        const delta = parseInt(navBtn.dataset.calNav, 10) || 0;
+        const next = new Date(calViewYear, calViewMonth + delta, 1);
+        calViewYear = next.getFullYear();
+        calViewMonth = next.getMonth();
+        renderDateCal();
+        return;
+      }
+      if (e.target.closest("[data-cal-close]")) {
+        closeDateCal();
+        return;
+      }
+      if (e.target.closest("[data-cal-today]")) {
+        draft.date = formatShortDate(todayIso());
+        if ($("#sjDate")) $("#sjDate").value = draft.date;
+        closeDateCal();
+        updateDateBarUi();
+        return;
+      }
+      const dayBtn = e.target.closest("[data-cal-iso]");
+      if (dayBtn) {
+        const lbl = formatShortDate(dayBtn.dataset.calIso);
+        if (lbl) {
+          draft.date = lbl;
+          if ($("#sjDate")) $("#sjDate").value = lbl;
+        }
+        closeDateCal();
         updateDateBarUi();
       }
     });
     bindClick("#sjDatePrev", () => {
+      closeDateCal();
       draft.date = shiftShortDate(draft.date, -1);
       if ($("#sjDate")) $("#sjDate").value = draft.date;
       updateDateBarUi();
     });
     bindClick("#sjDateNext", () => {
+      closeDateCal();
       draft.date = shiftShortDate(draft.date, 1);
       if ($("#sjDate")) $("#sjDate").value = draft.date;
       updateDateBarUi();
     });
     bindClick("#sjDateToday", () => {
+      closeDateCal();
       draft.date = formatShortDate(todayIso());
       if ($("#sjDate")) $("#sjDate").value = draft.date;
       updateDateBarUi();

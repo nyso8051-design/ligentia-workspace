@@ -1586,6 +1586,18 @@ table.tt {
   overflow: hidden;
 }
 
+.sj-composer {
+  overflow: visible;
+}
+
+.sj-composer > .sj-card-head {
+  border-radius: 14px 14px 0 0;
+}
+
+.sj-composer .sj-composer-foot {
+  border-radius: 0 0 14px 14px;
+}
+
 .sj-page-card {
   padding: 28px 32px;
 }
@@ -1774,37 +1786,181 @@ table.tt {
   box-shadow: 0 0 0 3px rgba(17, 24, 39, 0.1);
 }
 
-.sj-date-picker-native {
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  border: 1px solid #d5dbe5;
-  border-radius: 8px;
-  background: #ffffff;
-  color: transparent;
-  cursor: pointer;
-  overflow: hidden;
+.sj-cal-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.sj-cal-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  color: #334155;
 }
 
-.sj-date-picker-native::-webkit-datetime-edit,
-.sj-date-picker-native::-webkit-inner-spin-button,
-.sj-date-picker-native::-webkit-clear-button {
-  display: none;
-}
-
-.sj-date-picker-native::-webkit-calendar-picker-indicator {
-  margin: 0;
-  padding: 6px;
-  cursor: pointer;
-  opacity: 0.78;
-}
-
-.sj-date-picker-native:hover {
+.sj-cal-btn:hover,
+.sj-cal-btn.on {
   border-color: #111827;
+  background: #111827;
+  color: #ffffff;
+}
+
+.sj-cal-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 268px;
+  padding: 12px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.14), 0 4px 10px rgba(15, 23, 42, 0.05);
+  z-index: 45;
+}
+
+.sj-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.sj-cal-month {
+  flex: 1;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: #111827;
+}
+
+.sj-cal-nav,
+.sj-cal-close {
+  width: 28px;
+  height: 28px;
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #334155;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: 600 11px/1 inherit;
+  cursor: pointer;
+}
+
+.sj-cal-close {
+  font-size: 16px;
+  color: #64748b;
+  border-color: transparent;
+  background: #f8fafc;
+}
+
+.sj-cal-nav:hover,
+.sj-cal-close:hover {
+  border-color: #111827;
+  color: #111827;
   background: #f1f5f9;
+}
+
+.sj-cal-dow {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  margin-bottom: 4px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.sj-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 3px;
+}
+
+.sj-cal-day {
+  position: relative;
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: #111827;
+  font: 500 12.5px/1 inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.sj-cal-day:hover {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+}
+
+.sj-cal-day.is-out {
+  color: #94a3b8;
+}
+
+.sj-cal-day.is-today {
+  border-color: #94a3b8;
+  font-weight: 700;
+  color: #0f2942;
+}
+
+.sj-cal-day.is-sel {
+  background: #111827 !important;
+  border-color: #111827 !important;
+  color: #ffffff !important;
+  font-weight: 700;
+}
+
+.sj-cal-day.has-trip::after {
+  content: "";
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: #059669;
+}
+
+.sj-cal-day.is-sel.has-trip::after {
+  background: #34d399;
+}
+
+.sj-cal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #eef0f4;
+}
+
+.sj-cal-foot-btn {
+  border: 0;
+  background: transparent;
+  color: #475569;
+  font: 600 12px/1.2 inherit;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.sj-cal-foot-btn:hover {
+  background: #f1f5f9;
+  color: #111827;
 }
 
 .sj-date-bar-status {
