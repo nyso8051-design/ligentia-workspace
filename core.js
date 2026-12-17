@@ -696,10 +696,50 @@ bindClick("#rs", () => {
   toast("Đã khôi phục thông tin mặc định");
 });
 
+function initLiquidSpecularTracking() {
+  if (typeof document === "undefined" || typeof window === "undefined") return;
+  try {
+    if (typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)")?.matches) {
+      return;
+    }
+    const TARGET_SEL =
+      ".glass-specular, .lg-composer-left .sj-field, .lg-composer-right .sj-fee-item, #vMain .kpi, #vMain .fx-grid .field, #vMain .drop-card, .lg-goo-cta, #sjSaveTripBtn";
+    let rafId = 0;
+    let lastX = 0;
+    let lastY = 0;
+    let lastTarget = null;
+    const apply = () => {
+      rafId = 0;
+      if (!lastTarget || typeof lastTarget.getBoundingClientRect !== "function") return;
+      const rect = lastTarget.getBoundingClientRect();
+      const x = Math.round(lastX - rect.left);
+      const y = Math.round(lastY - rect.top);
+      lastTarget.style?.setProperty("--lg-mx", `${x}px`);
+      lastTarget.style?.setProperty("--lg-my", `${y}px`);
+    };
+    document.addEventListener?.(
+      "pointermove",
+      (e) => {
+        const hit = e.target?.closest?.(TARGET_SEL);
+        if (!hit) return;
+        lastTarget = hit;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        if (!rafId) {
+          if (typeof requestAnimationFrame === "function") rafId = requestAnimationFrame(apply);
+          else apply();
+        }
+      },
+      { passive: true }
+    );
+  } catch {}
+}
+
 /* ---------- Khởi tạo kết nối Server / Static Cloud ---------- */
 async function init() {
   applyThemeFromQuery();
   initOpticalRefractionMaps();
+  initLiquidSpecularTracking();
   if ($("#bl") && cfg.logo) $("#bl").src = cfg.logo;
   if ($("#sl") && cfg.logo) $("#sl").src = cfg.logo;
   fillFx();

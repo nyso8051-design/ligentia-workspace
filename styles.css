@@ -3551,20 +3551,26 @@ button:focus-visible,
   --ai-line: rgba(99, 102, 241, 0.26);
 
   /* Optical Glass & macOS 26 Tahoe Modular Tile Tokens */
-  --glass-clear-bg: rgba(255, 255, 255, 0.56);
-  --glass-regular-bg: rgba(255, 255, 255, 0.72);
+  --glass-clear-bg: rgba(255, 255, 255, 0.30);
+  --glass-regular-bg: rgba(255, 255, 255, 0.44);
   --glass-sheet-bg: rgba(255, 255, 255, 0.90);
-  --glass-border: rgba(255, 255, 255, 0.80);
+  --glass-border: rgba(255, 255, 255, 0.78);
+  --glass-outer-border: rgba(255, 255, 255, 0.78);
+  --glass-rim-bright: rgba(255, 255, 255, 0.96);
+  --glass-rim-soft: rgba(140, 200, 255, 0.44);
   --glass-hairline: rgba(15, 23, 42, 0.10);
   --glass-input-bg: rgba(255, 255, 255, 0.86);
-  --glass-shadow: 0 12px 32px -12px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.05);
-  --glass-lens-bg: rgba(255, 255, 255, 0.95);
-  --glass-lens-shadow: 0 2px 8px rgba(15, 23, 42, 0.10), inset 0 1px 0 #ffffff;
-  --tahoe-card-bg: rgba(255, 255, 255, 0.58);
-  --tahoe-tile-bg: rgba(255, 255, 255, 0.56);
-  --tahoe-tile-hover: rgba(255, 255, 255, 0.78);
-  --tahoe-specular: inset 0 1px 0.5px rgba(255, 255, 255, 0.90), inset 0 -1px 0 rgba(255, 255, 255, 0.24);
-  --tahoe-ring: 0 0 0 0.5px rgba(15, 23, 42, 0.07), 0 8px 22px -12px rgba(15, 23, 42, 0.14);
+  --glass-shadow: 0 12px 32px -10px rgba(15, 34, 68, 0.16), 0 3px 10px rgba(15, 34, 68, 0.06);
+  --glass-lens-bg: rgba(255, 255, 255, 0.86);
+  --glass-lens-shadow: inset 0 1.5px 1px rgba(255, 255, 255, 0.98), inset 0 -1px 1px rgba(120, 190, 255, 0.34), 0 4px 12px rgba(15, 34, 68, 0.13);
+  --bg-window: rgba(255, 255, 255, 0.28);
+  --tahoe-card-bg: rgba(255, 255, 255, 0.44);
+  --tahoe-tile-bg: rgba(255, 255, 255, 0.46);
+  --tahoe-tile-hover: rgba(255, 255, 255, 0.72);
+  --tahoe-specular: inset 0 1.5px 0.5px rgba(255, 255, 255, 0.92), inset 0 -1px 0 rgba(140, 200, 255, 0.34);
+  --tahoe-ring: 0 0 0 0.5px rgba(255, 255, 255, 0.76), 0 10px 28px -12px rgba(15, 34, 68, 0.16);
+  --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-elastic: cubic-bezier(0.34, 1.56, 0.64, 1);
   --dock-w: 66px;
   --dock-left: 14px;
   --radius: 22px;
@@ -3603,20 +3609,24 @@ button:focus-visible,
     --ai-bg: rgba(99, 102, 241, 0.20);
     --ai-line: rgba(129, 140, 248, 0.35);
 
-    --glass-clear-bg: rgba(24, 34, 52, 0.62);
-    --glass-regular-bg: rgba(24, 34, 52, 0.76);
-    --glass-sheet-bg: rgba(20, 29, 46, 0.94);
-    --glass-border: rgba(255, 255, 255, 0.16);
-    --glass-hairline: rgba(255, 255, 255, 0.10);
+    --glass-clear-bg: rgba(22, 34, 58, 0.40);
+    --glass-regular-bg: rgba(18, 28, 48, 0.56);
+    --glass-sheet-bg: rgba(18, 26, 44, 0.92);
+    --glass-border: rgba(255, 255, 255, 0.22);
+    --glass-outer-border: rgba(255, 255, 255, 0.22);
+    --glass-rim-bright: rgba(255, 255, 255, 0.36);
+    --glass-rim-soft: rgba(120, 200, 255, 0.18);
+    --glass-hairline: rgba(255, 255, 255, 0.11);
     --glass-input-bg: rgba(12, 19, 32, 0.78);
-    --glass-shadow: 0 18px 42px -12px rgba(0, 0, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.28);
-    --glass-lens-bg: rgba(255, 255, 255, 0.16);
-    --glass-lens-shadow: 0 2px 10px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.18);
-    --tahoe-card-bg: rgba(24, 34, 52, 0.68);
-    --tahoe-tile-bg: rgba(34, 47, 72, 0.60);
-    --tahoe-tile-hover: rgba(45, 62, 94, 0.76);
-    --tahoe-specular: inset 0 1px 0.5px rgba(255, 255, 255, 0.20), inset 0 -1px 0 rgba(255, 255, 255, 0.05);
-    --tahoe-ring: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 12px 30px -12px rgba(0, 0, 0, 0.45);
+    --glass-shadow: 0 18px 44px -10px rgba(0, 0, 0, 0.56), 0 4px 12px rgba(0, 0, 0, 0.30);
+    --glass-lens-bg: rgba(255, 255, 255, 0.22);
+    --glass-lens-shadow: inset 0 1.5px 1px rgba(255, 255, 255, 0.48), inset 0 -1px 1px rgba(120, 200, 255, 0.18), 0 4px 14px rgba(0, 0, 0, 0.36);
+    --bg-window: rgba(10, 16, 32, 0.46);
+    --tahoe-card-bg: rgba(18, 28, 48, 0.56);
+    --tahoe-tile-bg: rgba(28, 42, 68, 0.52);
+    --tahoe-tile-hover: rgba(42, 60, 94, 0.70);
+    --tahoe-specular: inset 0 1.5px 0.5px rgba(255, 255, 255, 0.26), inset 0 -1px 0 rgba(120, 200, 255, 0.12);
+    --tahoe-ring: 0 0 0 0.5px rgba(255, 255, 255, 0.16), 0 14px 34px -12px rgba(0, 0, 0, 0.48);
   }
 }
 
@@ -3652,20 +3662,24 @@ button:focus-visible,
   --ai-bg: rgba(99, 102, 241, 0.20);
   --ai-line: rgba(129, 140, 248, 0.35);
 
-  --glass-clear-bg: rgba(24, 34, 52, 0.62);
-  --glass-regular-bg: rgba(24, 34, 52, 0.76);
-  --glass-sheet-bg: rgba(20, 29, 46, 0.94);
-  --glass-border: rgba(255, 255, 255, 0.16);
-  --glass-hairline: rgba(255, 255, 255, 0.10);
+  --glass-clear-bg: rgba(22, 34, 58, 0.40);
+  --glass-regular-bg: rgba(18, 28, 48, 0.56);
+  --glass-sheet-bg: rgba(18, 26, 44, 0.92);
+  --glass-border: rgba(255, 255, 255, 0.22);
+  --glass-outer-border: rgba(255, 255, 255, 0.22);
+  --glass-rim-bright: rgba(255, 255, 255, 0.36);
+  --glass-rim-soft: rgba(120, 200, 255, 0.18);
+  --glass-hairline: rgba(255, 255, 255, 0.11);
   --glass-input-bg: rgba(12, 19, 32, 0.78);
-  --glass-shadow: 0 18px 42px -12px rgba(0, 0, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.28);
-  --glass-lens-bg: rgba(255, 255, 255, 0.16);
-  --glass-lens-shadow: 0 2px 10px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.18);
-  --tahoe-card-bg: rgba(24, 34, 52, 0.68);
-  --tahoe-tile-bg: rgba(34, 47, 72, 0.60);
-  --tahoe-tile-hover: rgba(45, 62, 94, 0.76);
-  --tahoe-specular: inset 0 1px 0.5px rgba(255, 255, 255, 0.20), inset 0 -1px 0 rgba(255, 255, 255, 0.05);
-  --tahoe-ring: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 12px 30px -12px rgba(0, 0, 0, 0.45);
+  --glass-shadow: 0 18px 44px -10px rgba(0, 0, 0, 0.56), 0 4px 12px rgba(0, 0, 0, 0.30);
+  --glass-lens-bg: rgba(255, 255, 255, 0.22);
+  --glass-lens-shadow: inset 0 1.5px 1px rgba(255, 255, 255, 0.48), inset 0 -1px 1px rgba(120, 200, 255, 0.18), 0 4px 14px rgba(0, 0, 0, 0.36);
+  --bg-window: rgba(10, 16, 32, 0.46);
+  --tahoe-card-bg: rgba(18, 28, 48, 0.56);
+  --tahoe-tile-bg: rgba(28, 42, 68, 0.52);
+  --tahoe-tile-hover: rgba(42, 60, 94, 0.70);
+  --tahoe-specular: inset 0 1.5px 0.5px rgba(255, 255, 255, 0.26), inset 0 -1px 0 rgba(120, 200, 255, 0.12);
+  --tahoe-ring: 0 0 0 0.5px rgba(255, 255, 255, 0.16), 0 14px 34px -12px rgba(0, 0, 0, 0.48);
 }
 
 html,
@@ -3711,29 +3725,34 @@ kbd,
 
 .lg-wallpaper-aurora {
   position: absolute;
-  inset: -12%;
+  inset: -6%;
   background:
-    radial-gradient(60% 55% at 15% 12%, rgba(99, 102, 241, 0.14), transparent 60%),
-    radial-gradient(50% 50% at 88% 14%, rgba(236, 72, 153, 0.12), transparent 62%),
-    radial-gradient(55% 60% at 80% 88%, rgba(14, 165, 233, 0.14), transparent 62%),
-    radial-gradient(45% 45% at 10% 85%, rgba(16, 185, 129, 0.10), transparent 60%);
+    radial-gradient(64% 58% at 14% 16%, rgba(102, 184, 248, 0.56) 0%, transparent 68%),
+    radial-gradient(56% 52% at 86% 18%, rgba(182, 156, 252, 0.38) 0%, transparent 66%),
+    radial-gradient(62% 58% at 52% 92%, rgba(92, 214, 196, 0.46) 0%, transparent 68%),
+    radial-gradient(46% 46% at 82% 76%, rgba(246, 200, 166, 0.36) 0%, transparent 66%),
+    linear-gradient(145deg, #cde5fe 0%, #eaedfc 48%, #d4f3ec 100%);
 }
 
 :root[data-theme="dark"] .lg-wallpaper-aurora {
   background:
-    radial-gradient(60% 55% at 15% 12%, rgba(59, 130, 246, 0.22), transparent 60%),
-    radial-gradient(50% 50% at 88% 14%, rgba(217, 70, 239, 0.18), transparent 62%),
-    radial-gradient(55% 60% at 80% 88%, rgba(6, 182, 212, 0.18), transparent 62%),
-    radial-gradient(45% 45% at 10% 85%, rgba(16, 185, 129, 0.12), transparent 60%);
+    radial-gradient(62% 56% at 14% 16%, rgba(18, 118, 216, 0.46) 0%, transparent 66%),
+    radial-gradient(54% 50% at 86% 18%, rgba(124, 58, 237, 0.36) 0%, transparent 66%),
+    radial-gradient(60% 56% at 52% 92%, rgba(16, 185, 168, 0.32) 0%, transparent 66%),
+    linear-gradient(145deg, #050915 0%, #0a1832 50%, #071e2b 100%);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .lg-wallpaper-aurora {
     background:
-      radial-gradient(60% 55% at 15% 12%, rgba(59, 130, 246, 0.22), transparent 60%),
-      radial-gradient(50% 50% at 88% 14%, rgba(217, 70, 239, 0.18), transparent 62%),
-      radial-gradient(55% 60% at 80% 88%, rgba(6, 182, 212, 0.18), transparent 62%),
-      radial-gradient(45% 45% at 10% 85%, rgba(16, 185, 129, 0.12), transparent 60%);
+      radial-gradient(62% 56% at 14% 16%, rgba(18, 118, 216, 0.46) 0%, transparent 66%),
+      radial-gradient(54% 50% at 86% 18%, rgba(124, 58, 237, 0.36) 0%, transparent 66%),
+      radial-gradient(60% 56% at 52% 92%, rgba(16, 185, 168, 0.32) 0%, transparent 66%),
+      linear-gradient(145deg, #050915 0%, #0a1832 50%, #071e2b 100%);
+  }
+  :root:not([data-theme="light"]) .lg-wallpaper-waves {
+    opacity: 0.30;
+    mix-blend-mode: screen;
   }
 }
 
@@ -3742,21 +3761,24 @@ kbd,
   inset: 0;
   background-image: url("rainbow-tr.png"), url("rainbow-bl.png");
   background-repeat: no-repeat, no-repeat;
-  background-position: right -30px top -20px, left -40px bottom -30px;
-  background-size: 460px auto, 440px auto;
-  opacity: 0.42;
+  background-position: right 0 top 0, left 0 bottom 0;
+  background-size: min(38vw, 460px) auto, min(36vw, 440px) auto;
+  opacity: 0.50;
+  mix-blend-mode: multiply;
 }
 
 :root[data-theme="dark"] .lg-wallpaper-waves {
-  opacity: 0.24;
+  opacity: 0.30;
   mix-blend-mode: screen;
 }
 
-/* ----- App Frame & Always-Vertical Left Dock ----- */
+/* ----- App Frame & Floating macOS Tahoe Glass Window ----- */
 .lg-app {
   position: relative;
   z-index: 1;
-  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
 }
 
 .lg-main {
@@ -3765,7 +3787,33 @@ kbd,
   flex-direction: column;
   padding-left: calc(var(--dock-w) + var(--dock-left) + 12px);
   padding-right: 16px;
-  padding-bottom: 56px;
+  padding-bottom: 44px;
+}
+
+@media (min-width: 720px) {
+  .lg-app {
+    max-width: min(1400px, calc(100vw - 98px));
+    margin: 10px 14px 14px 84px;
+    min-height: calc(100dvh - 24px);
+    border-radius: 28px;
+    background: var(--bg-window);
+    -webkit-backdrop-filter: blur(28px) saturate(185%);
+    backdrop-filter: blur(28px) saturate(185%);
+    border: 1px solid var(--glass-outer-border);
+    box-shadow:
+      inset 0 1.5px 1px var(--glass-rim-bright),
+      inset 0 -1px 1px var(--glass-rim-soft),
+      0 24px 70px rgba(10, 25, 52, 0.16);
+  }
+  .lg-main {
+    padding: 0 20px 36px;
+  }
+}
+
+@media (min-width: 1580px) {
+  .lg-app {
+    margin: 12px auto;
+  }
 }
 
 .lg-main > .container {
@@ -3775,46 +3823,141 @@ kbd,
   padding: 6px 0 28px;
 }
 
-/* Optical Glass Layers */
+/* ----- Real Optical Liquid Glass Primitives (Refraction + Bevel Rim + Pointer Specular) ----- */
 .glass-clear {
-  background: var(--glass-clear-bg);
-  backdrop-filter: blur(18px) saturate(165%);
-  -webkit-backdrop-filter: blur(18px) saturate(165%);
-  border: 1px solid var(--glass-border);
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+  border: 0;
   box-shadow: var(--glass-shadow);
 }
 
+.glass-clear > * {
+  position: relative;
+  z-index: 2;
+}
+
+.glass-clear > .lg-lens {
+  position: absolute;
+  z-index: 1;
+}
+
+.glass-clear::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: 0;
+  pointer-events: none;
+  background: var(--glass-clear-bg);
+  -webkit-backdrop-filter: blur(20px) saturate(200%);
+  backdrop-filter: blur(20px) saturate(200%);
+  backdrop-filter: url(#lg-refract-pill) blur(2px) saturate(215%) brightness(1.06);
+}
+
+.glass-clear::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: 1;
+  pointer-events: none;
+  border: 1px solid var(--glass-outer-border);
+  box-shadow:
+    inset 1.5px 1.5px 1px var(--glass-rim-bright),
+    inset -1.5px -1.5px 2px var(--glass-rim-soft),
+    inset 0 0 18px rgba(255, 255, 255, 0.18);
+  transition: opacity 0.2s ease;
+}
+
+.glass-clear.glass-specular:hover::after {
+  background: radial-gradient(220px circle at var(--lg-mx, 35%) var(--lg-my, 0%), rgba(255, 255, 255, 0.34), transparent 68%);
+}
+
+:root[data-theme="dark"] .glass-clear.glass-specular:hover::after {
+  background: radial-gradient(220px circle at var(--lg-mx, 35%) var(--lg-my, 0%), rgba(255, 255, 255, 0.14), transparent 68%);
+}
+
 .glass-regular {
+  position: relative;
   background: var(--glass-regular-bg);
-  backdrop-filter: blur(24px) saturate(175%);
-  -webkit-backdrop-filter: blur(24px) saturate(175%);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(26px) saturate(190%);
+  backdrop-filter: blur(26px) saturate(190%);
+  backdrop-filter: url(#lg-refract-panel) blur(10px) saturate(190%) brightness(1.03);
+  border: 1px solid var(--glass-outer-border);
+  box-shadow:
+    inset 1.5px 1.5px 1px var(--glass-rim-bright),
+    inset -1px -1px 2px var(--glass-rim-soft),
+    var(--glass-shadow);
 }
 
 .glass-sheet-strong {
   background: var(--glass-sheet-bg);
-  backdrop-filter: blur(32px) saturate(190%);
-  -webkit-backdrop-filter: blur(32px) saturate(190%);
-  border: 1px solid var(--glass-border);
-  box-shadow: 0 22px 48px -12px rgba(15, 23, 42, 0.24), 0 4px 16px rgba(15, 23, 42, 0.08);
+  -webkit-backdrop-filter: blur(36px) saturate(200%);
+  backdrop-filter: blur(36px) saturate(200%);
+  border: 1px solid var(--glass-outer-border);
+  box-shadow:
+    inset 1.5px 1.5px 1px var(--glass-rim-bright),
+    inset -1px -1px 2px var(--glass-rim-soft),
+    0 22px 52px -12px rgba(10, 24, 52, 0.26);
 }
 
 .glass-specular {
   position: relative;
 }
 
+/* Pointer-Reactive Specular Sheen on Tahoe Tiles & CTAs */
+.lg-composer-left .sj-field,
+.lg-composer-right .sj-fee-item,
+#vMain .kpis .kpi,
+#vMain .fx-grid .field,
+#vSet .settings-grid label {
+  position: relative;
+}
+
+.lg-composer-left .sj-field::after,
+.lg-composer-right .sj-fee-item::after,
+#vMain .kpis .kpi::after,
+#vMain .fx-grid .field::after,
+#vSet .settings-grid label::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(190px circle at var(--lg-mx, 50%) var(--lg-my, 0%), rgba(255, 255, 255, 0.40), transparent 68%);
+  transition: opacity 0.2s ease;
+}
+
+:root[data-theme="dark"] .lg-composer-left .sj-field::after,
+:root[data-theme="dark"] .lg-composer-right .sj-fee-item::after,
+:root[data-theme="dark"] #vMain .kpis .kpi::after,
+:root[data-theme="dark"] #vMain .fx-grid .field::after,
+:root[data-theme="dark"] #vSet .settings-grid label::after {
+  background: radial-gradient(190px circle at var(--lg-mx, 50%) var(--lg-my, 0%), rgba(255, 255, 255, 0.14), transparent 68%);
+}
+
+.lg-composer-left .sj-field:hover::after,
+.lg-composer-right .sj-fee-item:hover::after,
+#vMain .kpis .kpi:hover::after,
+#vMain .fx-grid .field:hover::after,
+#vSet .settings-grid label:hover::after {
+  opacity: 1;
+}
+
 @media (prefers-reduced-transparency: reduce) {
-  .glass-clear,
+  .glass-clear::before,
   .glass-regular,
-  .glass-sheet-strong {
+  .glass-sheet-strong,
+  .lg-app {
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
     background: var(--surface-solid) !important;
   }
 }
 
-/* ----- Floating Vertical Left-Edge Dock ----- */
+/* ----- Floating Vertical Left-Edge Crystal Dock with Elastic Magnification ----- */
 .lg-dock {
   position: fixed;
   left: var(--dock-left);
@@ -3824,8 +3967,8 @@ kbd,
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 10px 8px;
+  gap: 10px;
+  padding: 12px 9px 12px 11px;
   width: var(--dock-w);
   border-radius: 26px;
 }
@@ -3836,50 +3979,61 @@ kbd,
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 48px;
+  width: 46px;
+  height: 46px;
   border: 0;
   background: transparent;
   padding: 0;
   cursor: pointer;
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: left center;
+  transition: transform 0.26s var(--ease-elastic);
 }
 
 .lg-dock-item:hover {
-  transform: scale(1.14) translateX(2px);
+  transform: translateX(6px) scale(1.20);
+  z-index: 4;
+}
+
+.lg-dock-item:has(+ .lg-dock-item:hover),
+.lg-dock-item:hover + .lg-dock-item {
+  transform: translateX(2px) scale(1.07);
+  z-index: 3;
 }
 
 .lg-dock-icon {
-  width: 44px;
-  height: 44px;
-  border-radius: 14px;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
   display: grid;
   place-items: center;
   color: #ffffff;
-  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.56),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.18),
+    0 6px 16px rgba(10, 20, 42, 0.22);
   transition: box-shadow 0.2s ease;
 }
 
 .lg-dock-icon.icon-daily {
-  background: linear-gradient(145deg, #2563eb, #1d4ed8);
+  background: linear-gradient(145deg, #38bdf8 0%, #0284c7 100%);
 }
 
 .lg-dock-icon.icon-sunjune {
-  background: linear-gradient(145deg, #b0256e, #db2777);
+  background: linear-gradient(145deg, #d9468f 0%, #9d174d 100%);
 }
 
 .lg-dock-icon.icon-company {
-  background: linear-gradient(145deg, #475569, #334155);
+  background: linear-gradient(145deg, #60a5fa 0%, #2563eb 100%);
 }
 
 .lg-dock-item.on .lg-dock-icon,
 .lg-dock-item.is-active .lg-dock-icon {
-  box-shadow: 0 0 0 2.5px rgba(255, 255, 255, 0.95), 0 8px 20px rgba(0, 102, 214, 0.32);
+  box-shadow: 0 0 0 2.5px rgba(255, 255, 255, 0.96), 0 8px 22px rgba(0, 102, 214, 0.34);
 }
 
 .lg-dock-dot {
   position: absolute;
-  left: -5px;
+  left: -7px;
   width: 4px;
   height: 4px;
   border-radius: 999px;
@@ -3896,10 +4050,10 @@ kbd,
 
 .lg-dock-tip {
   position: absolute;
-  left: calc(100% + 12px);
+  left: calc(100% + 14px);
   top: 50%;
-  transform: translateY(-50%) translateX(-4px);
-  padding: 6px 12px;
+  transform: translateY(-50%) translateX(-4px) scale(0.92);
+  padding: 5px 12px;
   border-radius: 999px;
   font-size: 12.5px;
   font-weight: 600;
@@ -3907,16 +4061,16 @@ kbd,
   white-space: nowrap;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.16s ease, transform 0.16s ease;
+  transition: opacity 0.16s ease, transform 0.18s var(--ease-spring);
 }
 
 .lg-dock-item:hover .lg-dock-tip,
 .lg-dock-item:focus-visible .lg-dock-tip {
   opacity: 1;
-  transform: translateY(-50%) translateX(0);
+  transform: translateY(-50%) translateX(0) scale(1);
 }
 
-/* ----- Single-Row Floating Liquid Glass Topbar ----- */
+/* ----- Single-Row Floating Liquid Glass Topbar & Flagship Brand Pill ----- */
 header.topbar {
   background: transparent !important;
   border: 0 !important;
@@ -3929,9 +4083,9 @@ header.topbar {
 
 .lg-topbar-wrap {
   position: sticky;
-  top: 10px;
-  z-index: 45;
-  padding: 10px 0 8px;
+  top: 0;
+  z-index: 48;
+  padding: 12px 0 10px;
 }
 
 .lg-topbar {
@@ -3953,49 +4107,77 @@ header.topbar {
 .lg-brand-pill {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  height: 42px;
-  padding: 4px 14px 4px 8px;
+  gap: 10px;
+  height: 44px;
+  padding: 5px 16px 5px 6px;
   border-radius: 999px;
 }
 
 .lg-brand-logo {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: #ffffff;
-  padding: 3px;
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-  border: 1px solid rgba(15, 23, 42, 0.08);
+  height: 32px;
+  width: auto;
+  min-width: 68px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 1px 0 #ffffff, 0 2px 8px rgba(15, 34, 68, 0.08);
+  flex-shrink: 0;
 }
 
 .lg-brand-logo img {
-  width: 100%;
-  height: 100%;
+  height: 17px;
+  width: auto;
   object-fit: contain;
+  display: block;
+}
+
+.lg-brand-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--line-strong);
+  opacity: 0.65;
+  flex-shrink: 0;
+}
+
+.lg-brand-meta {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+  gap: 1px;
 }
 
 .lg-brand-name {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--ink);
-  letter-spacing: -0.015em;
+  font-family: var(--font-display) !important;
+  font-size: 13.5px !important;
+  font-weight: 700 !important;
+  color: var(--ink) !important;
+  letter-spacing: -0.02em;
 }
 
-#globalTopbar .brand-text span {
-  font-size: 11px;
-  color: var(--mute);
+.lg-brand-sub {
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  color: var(--mute) !important;
+  letter-spacing: -0.005em;
 }
 
 .lg-date-glass-pill {
+  position: relative;
+  z-index: 55;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 42px;
-  padding: 4px 10px;
+  height: 44px;
+  padding: 4px 12px;
   border-radius: 999px;
+}
+
+#sjDateCalWrap {
+  position: relative;
+  z-index: 80;
 }
 
 .lg-date-glass-pill .sj-date-hero-inp {
@@ -4046,25 +4228,26 @@ header.topbar {
 }
 
 .lg-pill-btn {
-  height: 42px;
-  padding: 0 14px;
+  height: 44px;
+  padding: 0 15px;
+  border: 0;
   border-radius: 999px;
   font-size: 13px;
   font-weight: 600;
   color: var(--ink);
   cursor: pointer;
-  transition: transform 0.15s ease, background 0.15s ease;
+  transition: transform 0.2s var(--ease-elastic);
 }
 
 .lg-pill-btn:hover {
-  transform: translateY(-1px);
+  transform: scale(1.03);
 }
 
 .lg-pill-group {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 42px;
+  height: 44px;
   padding: 4px 8px;
   border-radius: 999px;
 }
@@ -4414,6 +4597,14 @@ header.topbar {
   border-radius: 0 !important;
 }
 
+.lg-composer-left .sj-field textarea.sj-multi {
+  min-height: 34px;
+  font-size: 12px !important;
+  line-height: 1.32;
+  resize: none;
+  overflow-y: auto;
+}
+
 .lg-composer-left .sj-field input:focus,
 .lg-composer-left .sj-field textarea:focus,
 .lg-composer-left .sj-field select:focus {
@@ -4583,94 +4774,208 @@ header.topbar {
   color: var(--accent-text) !important;
 }
 
-/* ----- Right Composer: macOS 26 Tahoe Modular Fee Tiles + Compact Tổng tạm tính ----- */
-.lg-composer-right .sj-fees-grid {
-  display: grid !important;
-  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-  gap: 8px !important;
-}
-
-.lg-composer-right .sj-fee-item {
-  border-radius: 15px;
-  padding: 8px 11px;
-  background: var(--tahoe-tile-bg);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--tahoe-specular), 0 2px 10px rgba(15, 23, 42, 0.04);
+/* ----- Right Composer: macOS 26 Tahoe Liquid Glass Grouped Inspector Sheet + Compact Tổng tạm tính ----- */
+.lg-fee-sheet {
+  border-radius: 18px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  overflow: hidden;
 }
 
-.lg-composer-right .sj-fee-item:hover {
-  background: var(--tahoe-tile-hover);
-}
-
-.lg-composer-right .sj-fee-item:focus-within {
-  background: var(--tahoe-tile-hover);
-  border-color: var(--accent-fill) !important;
-  box-shadow: 0 0 0 3px rgba(0, 102, 214, 0.20), var(--tahoe-specular) !important;
-}
-
-.lg-composer-right .sj-fee-item > input[type="text"],
-.lg-composer-right .sj-fee-item .sj-date-pair input[type="date"] {
-  border: 0 !important;
-  background: rgba(148, 163, 184, 0.10) !important;
-  color: var(--ink) !important;
-  border-radius: 10px !important;
-  padding: 5px 9px !important;
-  font-size: 12.5px !important;
-  font-weight: 600;
-  box-shadow: none !important;
-}
-
-.lg-composer-right .sj-shell-range,
-.lg-composer-right .sj-other-fee-item {
-  grid-column: 1 / -1;
-}
-
-.sj-fee-top {
-  display: flex;
+.lg-fee-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  gap: 10px;
+  padding: 7px 12px;
+  min-height: 41px;
+  border-bottom: 1px solid var(--glass-hairline);
+  transition: background 0.16s ease;
 }
 
-.sj-fee-lbl {
-  font-size: 11px;
-  font-weight: 700;
+.lg-fee-row:last-child {
+  border-bottom: 0;
+}
+
+.lg-fee-row:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+:root[data-theme="dark"] .lg-fee-row:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.lg-fee-row.is-active {
+  background: rgba(0, 102, 214, 0.07);
+}
+
+:root[data-theme="dark"] .lg-fee-row.is-active {
+  background: rgba(96, 165, 250, 0.11);
+}
+
+.lg-fee-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--ink-soft);
 }
 
-.sj-fee-amt {
-  font-size: 11.5px;
+.lg-fee-row.is-active .lg-fee-label {
+  color: var(--ink);
   font-weight: 700;
-  color: var(--accent-text);
-  font-variant-numeric: tabular-nums;
 }
 
-.lg-stepper {
+.lg-fee-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(148, 163, 184, 0.45);
+  flex-shrink: 0;
+  transition: background 0.18s ease, box-shadow 0.18s ease;
+}
+
+.lg-fee-row.is-active .lg-fee-dot {
+  background: var(--accent-fill);
+  box-shadow: 0 0 0 3px rgba(0, 102, 214, 0.18);
+}
+
+.lg-fee-row[data-fee-row="tenda"].is-active .lg-fee-dot {
+  background: #16a34a;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.18);
+}
+
+.lg-fee-amt,
+.lg-fee-row .sj-fee-amt {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--mute);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.lg-fee-row.is-active .lg-fee-amt,
+.lg-fee-row.is-active .sj-fee-amt {
+  font-weight: 700;
+  color: var(--accent-text);
+}
+
+.lg-fee-row .sj-fee-amt.warn {
+  color: var(--warn);
+}
+
+.lg-fee-ctrl {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.lg-tahoe-stepper {
   display: grid;
   grid-template-columns: 26px minmax(0, 1fr) 26px;
   align-items: center;
-  gap: 4px;
-  height: 30px;
-  background: rgba(148, 163, 184, 0.12);
-  border: 1px solid var(--glass-hairline);
+  gap: 2px;
+  width: 94px;
+  height: 28px;
+  padding: 2px;
   border-radius: 999px;
-  padding: 2px 3px;
+  background: var(--tahoe-tile-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--tahoe-specular), inset 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
-.lg-stepper input {
+.lg-tahoe-stepper input[type="number"]::-webkit-inner-spin-button,
+.lg-tahoe-stepper input[type="number"]::-webkit-outer-spin-button,
+.lg-stepper input[type="number"]::-webkit-inner-spin-button,
+.lg-stepper input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.lg-tahoe-stepper input[type="number"],
+.lg-stepper input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
   border: 0 !important;
   background: transparent !important;
   color: var(--ink) !important;
   text-align: center;
-  font-size: 13px !important;
+  font-size: 12.5px !important;
   font-weight: 700;
-  padding: 2px !important;
+  padding: 0 !important;
+  height: 22px;
   box-shadow: none !important;
   min-width: 0;
+}
+
+.lg-tahoe-stepper .lg-step-btn {
+  width: 22px;
+  height: 22px;
+  font-size: 13px;
+}
+
+.lg-shell-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.lg-shell-pair input {
+  width: 76px !important;
+  height: 28px;
+  padding: 3px 8px !important;
+  text-align: center;
+  font-size: 12px !important;
+  font-weight: 600;
+  border-radius: 10px !important;
+  background: var(--tahoe-tile-bg) !important;
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: var(--tahoe-specular) !important;
+  color: var(--ink) !important;
+}
+
+.lg-shell-arrow {
+  font-size: 11.5px;
+  color: var(--mute);
+  font-weight: 600;
+}
+
+.lg-fee-inp {
+  width: 116px !important;
+  height: 28px;
+  padding: 3px 10px !important;
+  text-align: right;
+  font-size: 12px !important;
+  font-weight: 600;
+  border-radius: 10px !important;
+  background: var(--tahoe-tile-bg) !important;
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: var(--tahoe-specular) !important;
+  color: var(--ink) !important;
+}
+
+.lg-fee-inp-wide {
+  width: 158px !important;
+}
+
+.lg-shell-pair input:focus,
+.lg-fee-inp:focus {
+  border-color: var(--accent-fill) !important;
+  box-shadow: 0 0 0 3px rgba(0, 102, 214, 0.20), var(--tahoe-specular) !important;
+}
+
+@media (max-width: 560px) {
+  .lg-fee-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 6px;
+  }
+  .lg-fee-ctrl {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
 }
 
 .lg-step-btn {
@@ -5677,9 +5982,9 @@ button.btn.lg-btn-magenta:hover:not(:disabled),
   }
 }
 
-@media (max-width: 860px) {
+@media (max-width: 719px) {
   :root {
-    --dock-w: 58px;
+    --dock-w: 56px;
     --dock-left: 8px;
   }
   .lg-main {
@@ -5690,9 +5995,9 @@ button.btn.lg-btn-magenta:hover:not(:disabled),
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .lg-dock-icon {
-    width: 40px;
-    height: 40px;
-    border-radius: 12px;
+    width: 38px;
+    height: 38px;
+    border-radius: 11px;
   }
 }
 

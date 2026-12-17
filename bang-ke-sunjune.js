@@ -358,6 +358,46 @@
     return total;
   }
 
+  function formatIsoToDdMm(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || "").trim());
+    if (!m) return "";
+    return `${m[3]}/${m[2]}`;
+  }
+
+  function parseShellDateInput(raw, refYear) {
+    const s = String(raw ?? "").trim();
+    if (!s) return "";
+    const yNow = Number(refYear) > 2000 ? Number(refYear) : new Date().getFullYear();
+    const pad = (n) => String(n).padStart(2, "0");
+    const makeIso = (y, mo, d) => {
+      if (mo < 1 || mo > 12 || d < 1 || d > 31) return "";
+      const dt = new Date(y, mo - 1, d);
+      if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return "";
+      return `${y}-${pad(mo)}-${pad(d)}`;
+    };
+    let m;
+    if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s))) {
+      return makeIso(+m[1], +m[2], +m[3]);
+    }
+    if ((m = /^(\d{2})(\d{2})$/.exec(s))) {
+      return makeIso(yNow, +m[2], +m[1]);
+    }
+    if ((m = /^(\d{2})(\d{2})(\d{2})$/.exec(s))) {
+      return makeIso(2000 + +m[3], +m[2], +m[1]);
+    }
+    if ((m = /^(\d{2})(\d{2})(\d{4})$/.exec(s))) {
+      return makeIso(+m[3], +m[2], +m[1]);
+    }
+    if ((m = /^(\d{1,2})[\/.\-](\d{1,2})(?:[\/.\-](\d{2,4}))?$/.exec(s))) {
+      const y = m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : yNow;
+      return makeIso(y, +m[2], +m[1]);
+    }
+    if (parseDateInfo(s)) {
+      return shortDateToIso(normalizeDateLabel(s));
+    }
+    return "";
+  }
+
   function calcShellRange(fromIso, toIso) {
     const f = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fromIso || "");
     const t = /^(\d{4})-(\d{2})-(\d{2})$/.exec(toIso || "");
@@ -2506,10 +2546,14 @@
             <div class="lg-topbar">
               <div class="lg-topbar-left">
                 <div class="lg-brand-pill glass-clear glass-specular" title="Ligentia WorkSpace · Bảng kê Sunjune">
-                  <div class="lg-brand-logo">
+                  <span class="lg-brand-logo">
                     <img src="logo-ligentia.png" alt="Ligentia">
-                  </div>
-                  <span class="lg-brand-name">Sunjune</span>
+                  </span>
+                  <span class="lg-brand-sep" aria-hidden="true"></span>
+                  <span class="lg-brand-meta">
+                    <strong class="lg-brand-name">WorkSpace</strong>
+                    <span class="lg-brand-sub">Sunjune</span>
+                  </span>
                 </div>
 
                 <!-- Floating Glass Date Pill (contains all Date/Calendar controls) -->
@@ -2758,92 +2802,115 @@
                     </div>
                   </div>
 
-                  <div class="sj-fees-grid">
-                    <div class="sj-fee-item sj-fee-tenda">
-                      <div class="sj-fee-top">
-                        <span class="sj-fee-lbl">Tenda</span>
-                        <small id="sjTendaAmt" class="sj-fee-amt">1,000,000 đ</small>
+                  <div class="lg-fee-sheet glass-clear">
+                    <div class="lg-fee-row is-active" data-fee-row="tenda">
+                      <div class="lg-fee-label">
+                        <span class="lg-fee-dot" aria-hidden="true"></span>
+                        <span>Tenda</span>
                       </div>
-                      <label class="lg-switch-row">
-                        <input id="sjTendaOn" class="lg-switch" type="checkbox" checked>
-                        <span>Áp dụng Tenda</span>
-                      </label>
-                    </div>
-
-                    <div class="sj-fee-item" title="Cứ 4h chờ phát sinh quy đổi 1 Truck">
-                      <div class="sj-fee-top">
-                        <span class="sj-fee-lbl">Phát sinh chuyến</span>
-                        <small id="sjExtraTruckAmt" class="sj-fee-amt">0 đ</small>
-                      </div>
-                      <div class="lg-stepper">
-                        <button type="button" class="lg-step-btn" data-step-target="sjExtraTrucks" data-step="-1" aria-label="Giảm phát sinh chuyến">−</button>
-                        <input id="sjExtraTrucks" type="number" min="0" max="10" step="1" value="0" aria-label="Phát sinh chuyến">
-                        <button type="button" class="lg-step-btn" data-step-target="sjExtraTrucks" data-step="1" aria-label="Tăng phát sinh chuyến">+</button>
+                      <small id="sjTendaAmt" class="sj-fee-amt">1,000,000 đ</small>
+                      <div class="lg-fee-ctrl">
+                        <label class="lg-switch-row">
+                          <input id="sjTendaOn" class="lg-switch" type="checkbox" checked aria-label="Áp dụng Tenda">
+                        </label>
                       </div>
                     </div>
 
-                    <div class="sj-fee-item" title="Chọn 0–5 Truck khi huỷ xe">
-                      <div class="sj-fee-top">
-                        <span class="sj-fee-lbl">Huỷ xe (Truck)</span>
-                        <small id="sjCancelAmt" class="sj-fee-amt">0 đ</small>
+                    <div class="lg-fee-row" data-fee-row="extra" title="Cứ 4h chờ phát sinh quy đổi 1 Truck">
+                      <div class="lg-fee-label">
+                        <span class="lg-fee-dot" aria-hidden="true"></span>
+                        <span>Phát sinh chuyến</span>
                       </div>
-                      <div class="lg-stepper">
-                        <button type="button" class="lg-step-btn" data-step-target="sjCancelCount" data-step="-1" aria-label="Giảm huỷ xe">−</button>
-                        <input id="sjCancelCount" type="number" min="0" max="5" step="1" value="0" aria-label="Huỷ xe">
-                        <button type="button" class="lg-step-btn" data-step-target="sjCancelCount" data-step="1" aria-label="Tăng huỷ xe">+</button>
-                      </div>
-                    </div>
-
-                    <div class="sj-fee-item" title="Tự tính từ Giờ vào / Giờ ra theo mốc làm tròn 55 phút">
-                      <div class="sj-fee-top">
-                        <span class="sj-fee-lbl">Giờ chờ</span>
-                        <small id="sjWaitAmt" class="sj-fee-amt">0 đ</small>
-                      </div>
-                      <div class="lg-stepper">
-                        <button type="button" class="lg-step-btn" data-step-target="sjWaitHours" data-step="-0.5" aria-label="Giảm giờ chờ">−</button>
-                        <input id="sjWaitHours" type="number" min="0" step="0.5" value="0" aria-label="Giờ chờ">
-                        <button type="button" class="lg-step-btn" data-step-target="sjWaitHours" data-step="0.5" aria-label="Tăng giờ chờ">+</button>
+                      <small id="sjExtraTruckAmt" class="sj-fee-amt">0 đ</small>
+                      <div class="lg-fee-ctrl">
+                        <div class="lg-tahoe-stepper lg-stepper">
+                          <button type="button" class="lg-step-btn" data-step-target="sjExtraTrucks" data-step="-1" aria-label="Giảm phát sinh chuyến">−</button>
+                          <input id="sjExtraTrucks" type="number" min="0" max="10" step="1" value="0" aria-label="Phát sinh chuyến">
+                          <button type="button" class="lg-step-btn" data-step-target="sjExtraTrucks" data-step="1" aria-label="Tăng phát sinh chuyến">+</button>
+                        </div>
                       </div>
                     </div>
 
-                    <div class="sj-fee-item" title="Lưu ca qua đêm (× 0.8 đơn giá chuyến)">
-                      <div class="sj-fee-top">
-                        <span class="sj-fee-lbl">Overnight</span>
-                        <small id="sjOvernightAmt" class="sj-fee-amt">0 đ</small>
+                    <div class="lg-fee-row" data-fee-row="cancel" title="Chọn 0–5 Truck khi huỷ xe">
+                      <div class="lg-fee-label">
+                        <span class="lg-fee-dot" aria-hidden="true"></span>
+                        <span>Huỷ xe (Truck)</span>
                       </div>
-                      <div class="lg-stepper">
-                        <button type="button" class="lg-step-btn" data-step-target="sjOvernightCount" data-step="-1" aria-label="Giảm overnight">−</button>
-                        <input id="sjOvernightCount" type="number" min="0" max="10" step="1" value="0" aria-label="Overnight">
-                        <button type="button" class="lg-step-btn" data-step-target="sjOvernightCount" data-step="1" aria-label="Tăng overnight">+</button>
-                      </div>
-                    </div>
-
-                    <div class="sj-fee-item" title="Nhập số tiền hoặc viết tắt, VD: 163k → 163K Cao Tốc">
-                      <div class="sj-fee-top">
-                        <span class="sj-fee-lbl">Cao tốc</span>
-                        <small id="sjTollAmt" class="sj-fee-amt">0 đ</small>
-                      </div>
-                      <input id="sjTollFee" type="text" inputmode="text" placeholder="VD: 163k" aria-label="Cao tốc">
-                    </div>
-
-                    <div class="sj-fee-item sj-shell-range" title="1,800,000 đ/ngày · đếm đủ cả ngày đầu và ngày cuối">
-                      <div class="sj-fee-top">
-                        <span class="sj-fee-lbl">Gửi vỏ</span>
-                        <small id="sjShellAmt" class="sj-fee-amt">0 ngày · 0 đ</small>
-                      </div>
-                      <div class="sj-date-pair">
-                        <input id="sjShellFrom" type="date" aria-label="Gửi vỏ từ ngày">
-                        <span>→</span>
-                        <input id="sjShellTo" type="date" aria-label="Gửi vỏ đến ngày">
+                      <small id="sjCancelAmt" class="sj-fee-amt">0 đ</small>
+                      <div class="lg-fee-ctrl">
+                        <div class="lg-tahoe-stepper lg-stepper">
+                          <button type="button" class="lg-step-btn" data-step-target="sjCancelCount" data-step="-1" aria-label="Giảm huỷ xe">−</button>
+                          <input id="sjCancelCount" type="number" min="0" max="5" step="1" value="0" aria-label="Huỷ xe">
+                          <button type="button" class="lg-step-btn" data-step-target="sjCancelCount" data-step="1" aria-label="Tăng huỷ xe">+</button>
+                        </div>
                       </div>
                     </div>
 
-                    <div class="sj-fee-item sj-other-fee-item" title="Nhập tên phí + số tiền, VD: Phí lấy hàng ngày lễ 500K. Cột Phí khác chỉ hiện khi đủ cả tên và tiền.">
-                      <div class="sj-fee-top">
-                        <span class="sj-fee-lbl">Phí khác (Cột 19)</span>
-                        <small id="sjOtherFeeAmt" class="sj-fee-amt">0 đ</small>
+                    <div class="lg-fee-row" data-fee-row="wait" title="Tự tính từ Giờ vào / Giờ ra theo mốc làm tròn 55 phút">
+                      <div class="lg-fee-label">
+                        <span class="lg-fee-dot" aria-hidden="true"></span>
+                        <span>Giờ chờ</span>
                       </div>
-                      <input id="sjOtherFee" type="text" placeholder="VD: Phí lấy hàng ngày lễ 500K" aria-label="Phí khác">
+                      <small id="sjWaitAmt" class="sj-fee-amt">0 đ</small>
+                      <div class="lg-fee-ctrl">
+                        <div class="lg-tahoe-stepper lg-stepper">
+                          <button type="button" class="lg-step-btn" data-step-target="sjWaitHours" data-step="-0.5" aria-label="Giảm giờ chờ">−</button>
+                          <input id="sjWaitHours" type="number" min="0" step="0.5" value="0" aria-label="Giờ chờ">
+                          <button type="button" class="lg-step-btn" data-step-target="sjWaitHours" data-step="0.5" aria-label="Tăng giờ chờ">+</button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="lg-fee-row" data-fee-row="overnight" title="Lưu ca qua đêm (× 0.8 đơn giá chuyến)">
+                      <div class="lg-fee-label">
+                        <span class="lg-fee-dot" aria-hidden="true"></span>
+                        <span>Overnight</span>
+                      </div>
+                      <small id="sjOvernightAmt" class="sj-fee-amt">0 đ</small>
+                      <div class="lg-fee-ctrl">
+                        <div class="lg-tahoe-stepper lg-stepper">
+                          <button type="button" class="lg-step-btn" data-step-target="sjOvernightCount" data-step="-1" aria-label="Giảm overnight">−</button>
+                          <input id="sjOvernightCount" type="number" min="0" max="10" step="1" value="0" aria-label="Overnight">
+                          <button type="button" class="lg-step-btn" data-step-target="sjOvernightCount" data-step="1" aria-label="Tăng overnight">+</button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="lg-fee-row lg-fee-shell" data-fee-row="shell" title="1,800,000 đ/ngày · Nhập nhanh VD: 2412 → 24/12">
+                      <div class="lg-fee-label">
+                        <span class="lg-fee-dot" aria-hidden="true"></span>
+                        <span>Gửi vỏ</span>
+                      </div>
+                      <small id="sjShellAmt" class="sj-fee-amt">0 ngày · 0 đ</small>
+                      <div class="lg-fee-ctrl">
+                        <div class="sj-date-pair lg-shell-pair">
+                          <input id="sjShellFrom" type="text" inputmode="numeric" maxlength="10" placeholder="Từ dd/mm" autocomplete="off" aria-label="Gửi vỏ từ ngày">
+                          <span class="lg-shell-arrow" aria-hidden="true">→</span>
+                          <input id="sjShellTo" type="text" inputmode="numeric" maxlength="10" placeholder="Đến dd/mm" autocomplete="off" aria-label="Gửi vỏ đến ngày">
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="lg-fee-row" data-fee-row="toll" title="Nhập số tiền hoặc viết tắt, VD: 163k → 163K Cao Tốc">
+                      <div class="lg-fee-label">
+                        <span class="lg-fee-dot" aria-hidden="true"></span>
+                        <span>Cao tốc</span>
+                      </div>
+                      <small id="sjTollAmt" class="sj-fee-amt">0 đ</small>
+                      <div class="lg-fee-ctrl">
+                        <input id="sjTollFee" class="lg-fee-inp" type="text" inputmode="text" placeholder="VD: 163k" aria-label="Cao tốc">
+                      </div>
+                    </div>
+
+                    <div class="lg-fee-row" data-fee-row="other" title="Nhập tên phí + số tiền, VD: Phí lấy hàng ngày lễ 500K. Cột Phí khác chỉ hiện khi đủ cả tên và tiền.">
+                      <div class="lg-fee-label">
+                        <span class="lg-fee-dot" aria-hidden="true"></span>
+                        <span>Phí khác (Cột 19)</span>
+                      </div>
+                      <small id="sjOtherFeeAmt" class="sj-fee-amt">0 đ</small>
+                      <div class="lg-fee-ctrl">
+                        <input id="sjOtherFee" class="lg-fee-inp lg-fee-inp-wide" type="text" placeholder="VD: Phí lễ 500K" aria-label="Phí khác">
+                      </div>
                     </div>
                   </div>
 
@@ -3438,8 +3505,8 @@
     setVal("#sjCancelCount", String(draft.cancelCount ?? 0));
     setVal("#sjWaitHours", draft.waitHours ?? 0);
     setVal("#sjOvernightCount", draft.overnightCount ?? 0);
-    setVal("#sjShellFrom", draft.shellFrom || "");
-    setVal("#sjShellTo", draft.shellTo || "");
+    setVal("#sjShellFrom", formatIsoToDdMm(draft.shellFrom));
+    setVal("#sjShellTo", formatIsoToDdMm(draft.shellTo));
     setChk("#sjTendaOn", draft.tendaOn);
     const tollDisplay = draft.tollFeeRaw !== undefined && draft.tollFeeRaw !== "" ? draft.tollFeeRaw : (draft.tollFee ? formatKAmount(draft.tollFee) : "");
     setVal("#sjTollFee", tollDisplay);
@@ -3567,6 +3634,22 @@
       }
     }
     if ($("#sjDraftTotal")) $("#sjDraftTotal").textContent = `${fmt(tripTotal)} đ`;
+    if (typeof document !== "undefined" && typeof document.querySelector === "function") {
+      const activeMap = {
+        tenda: sumTenda > 0,
+        extra: sumTruck > 0,
+        cancel: sumCancel > 0,
+        wait: sumWait > 0,
+        overnight: sumOvn > 0,
+        shell: sumShell > 0,
+        toll: sumToll > 0,
+        other: sumOther > 0,
+      };
+      Object.keys(activeMap).forEach((k) => {
+        const rowEl = document.querySelector(`[data-fee-row="${k}"]`);
+        rowEl?.classList?.toggle("is-active", !!activeMap[k]);
+      });
+    }
     renderTimelineBar();
   }
 
@@ -4920,18 +5003,48 @@
       updateComposerCollapseUi();
     });
 
-    const onShellChange = () => {
-      draft.shellFrom = $("#sjShellFrom")?.value || "";
-      draft.shellTo = $("#sjShellTo")?.value || "";
+    const onShellChange = (normalizeInputs = false) => {
+      const fromEl = $("#sjShellFrom");
+      const toEl = $("#sjShellTo");
+      let rawFrom = fromEl?.value || "";
+      let rawTo = toEl?.value || "";
+      const refIso = parseDateInfo(draft.date) ? shortDateToIso(normalizeDateLabel(draft.date)) : todayIso();
+      const refYear = /^(\d{4})-/.test(refIso) ? +RegExp.$1 : new Date().getFullYear();
+
+      const rangeMatch = /^\s*([0-9\/.\-]{4,10})\s*(?:-|→|->|đến|to)\s*([0-9\/.\-]{4,10})\s*$/i.exec(rawFrom);
+      if (rangeMatch && !rawTo.trim()) {
+        rawFrom = rangeMatch[1];
+        rawTo = rangeMatch[2];
+        if (fromEl) fromEl.value = rawFrom;
+        if (toEl) toEl.value = rawTo;
+      }
+
+      const fromIso = parseShellDateInput(rawFrom, refYear);
+      let toIso = parseShellDateInput(rawTo, refYear);
+      if (fromIso && toIso && fromIso > toIso && /-12-\d{2}$/.test(fromIso) && /-01-\d{2}$/.test(toIso)) {
+        const bumpedYear = String(+toIso.slice(0, 4) + 1) + toIso.slice(4);
+        toIso = bumpedYear;
+      }
+
+      draft.shellFrom = fromIso;
+      draft.shellTo = toIso;
       draft.shellDays = calcShellRange(draft.shellFrom, draft.shellTo).days;
+      if (normalizeInputs) {
+        if (fromEl && fromIso) fromEl.value = formatIsoToDdMm(fromIso);
+        if (toEl && toIso) toEl.value = formatIsoToDdMm(toIso);
+      }
       if (!manualLocks.note) {
         draft.note = buildAutoNote(draft);
         if ($("#sjNote")) $("#sjNote").value = draft.note;
       }
       updateDraftAmountsUi();
     };
-    on("#sjShellFrom", "change", onShellChange);
-    on("#sjShellTo", "change", onShellChange);
+    on("#sjShellFrom", "input", () => onShellChange(false));
+    on("#sjShellTo", "input", () => onShellChange(false));
+    on("#sjShellFrom", "blur", () => onShellChange(true));
+    on("#sjShellTo", "blur", () => onShellChange(true));
+    on("#sjShellFrom", "change", () => onShellChange(true));
+    on("#sjShellTo", "change", () => onShellChange(true));
 
     on("#sjTendaOn", "change", (e) => {
       draft.tendaOn = e.target.checked;
@@ -5155,6 +5268,8 @@
       expandDraftRows,
       computeTimingForPair,
       calcShellRange,
+      parseShellDateInput,
+      formatIsoToDdMm,
       calcTripDetails,
       calcStatementSummary,
       estimateNoteLines,
