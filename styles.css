@@ -46,7 +46,7 @@ body {
   background-size: 340px auto, 340px auto;
   background-attachment: fixed, fixed;
   color: var(--ink);
-  font: 14px/1.5 "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -3515,7 +3515,8 @@ button:focus-visible,
 
 :root {
   color-scheme: light dark;
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, sans-serif;
 
   /* Core Theme Tokens (Light) */
   --bg: #eef3fa;
@@ -3549,20 +3550,25 @@ button:focus-visible,
   --ai-bg: rgba(99, 102, 241, 0.11);
   --ai-line: rgba(99, 102, 241, 0.26);
 
-  /* Optical Glass Tokens */
+  /* Optical Glass & macOS 26 Tahoe Modular Tile Tokens */
   --glass-clear-bg: rgba(255, 255, 255, 0.56);
   --glass-regular-bg: rgba(255, 255, 255, 0.72);
   --glass-sheet-bg: rgba(255, 255, 255, 0.90);
-  --glass-border: rgba(255, 255, 255, 0.78);
+  --glass-border: rgba(255, 255, 255, 0.80);
   --glass-hairline: rgba(15, 23, 42, 0.10);
   --glass-input-bg: rgba(255, 255, 255, 0.86);
   --glass-shadow: 0 12px 32px -12px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.05);
   --glass-lens-bg: rgba(255, 255, 255, 0.95);
   --glass-lens-shadow: 0 2px 8px rgba(15, 23, 42, 0.10), inset 0 1px 0 #ffffff;
+  --tahoe-card-bg: rgba(255, 255, 255, 0.58);
+  --tahoe-tile-bg: rgba(255, 255, 255, 0.56);
+  --tahoe-tile-hover: rgba(255, 255, 255, 0.78);
+  --tahoe-specular: inset 0 1px 0.5px rgba(255, 255, 255, 0.90), inset 0 -1px 0 rgba(255, 255, 255, 0.24);
+  --tahoe-ring: 0 0 0 0.5px rgba(15, 23, 42, 0.07), 0 8px 22px -12px rgba(15, 23, 42, 0.14);
   --dock-w: 66px;
   --dock-left: 14px;
-  --radius: 20px;
-  --radius-sm: 12px;
+  --radius: 22px;
+  --radius-sm: 14px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -3606,6 +3612,11 @@ button:focus-visible,
     --glass-shadow: 0 18px 42px -12px rgba(0, 0, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.28);
     --glass-lens-bg: rgba(255, 255, 255, 0.16);
     --glass-lens-shadow: 0 2px 10px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    --tahoe-card-bg: rgba(24, 34, 52, 0.68);
+    --tahoe-tile-bg: rgba(34, 47, 72, 0.60);
+    --tahoe-tile-hover: rgba(45, 62, 94, 0.76);
+    --tahoe-specular: inset 0 1px 0.5px rgba(255, 255, 255, 0.20), inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+    --tahoe-ring: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 12px 30px -12px rgba(0, 0, 0, 0.45);
   }
 }
 
@@ -3650,6 +3661,11 @@ button:focus-visible,
   --glass-shadow: 0 18px 42px -12px rgba(0, 0, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.28);
   --glass-lens-bg: rgba(255, 255, 255, 0.16);
   --glass-lens-shadow: 0 2px 10px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --tahoe-card-bg: rgba(24, 34, 52, 0.68);
+  --tahoe-tile-bg: rgba(34, 47, 72, 0.60);
+  --tahoe-tile-hover: rgba(45, 62, 94, 0.76);
+  --tahoe-specular: inset 0 1px 0.5px rgba(255, 255, 255, 0.20), inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+  --tahoe-ring: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 12px 30px -12px rgba(0, 0, 0, 0.45);
 }
 
 html,
@@ -3657,8 +3673,31 @@ body {
   font-family: var(--font-sans) !important;
   background: var(--bg) !important;
   color: var(--ink);
+  letter-spacing: -0.011em;
   -webkit-font-smoothing: antialiased;
   overflow-x: clip;
+}
+
+button,
+input,
+select,
+textarea,
+optgroup,
+option,
+code,
+kbd,
+.sj-multi,
+.sj-multi-inline,
+.sj-date-hero-inp,
+.sj-file-badge,
+.sj-audit-code,
+.sj-b-inp.w-ref,
+.sj-b-inp.w-ship,
+.sj-b-inp.w-bk,
+.sj-b-inp.w-cont,
+.sj-b-inp.w-time {
+  font-family: var(--font-sans) !important;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ----- Atmospheric Aurora + Uncut Corner Rainbow Waves Wallpaper ----- */
@@ -4283,80 +4322,159 @@ header.topbar {
   color: #ffffff;
 }
 
-/* ----- 2-Column Split Composer ----- */
+/* ----- macOS 26 Tahoe Modular Liquid Glass Split Composer (Thông tin lô hàng & Chi phí phát sinh) ----- */
+.lg-sj-shell .sj-card,
+.lg-sj-shell .sj-page-card {
+  border-radius: 24px !important;
+  background: var(--tahoe-card-bg) !important;
+  backdrop-filter: blur(28px) saturate(185%);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  box-shadow: var(--tahoe-specular), var(--tahoe-ring) !important;
+}
+
 .lg-composer-split {
   display: grid;
   grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr);
-  gap: 14px;
-  padding: 14px 16px 16px !important;
+  gap: 12px;
+  padding: 12px 14px 14px !important;
 }
 
 .lg-composer-col {
-  border-radius: 18px;
-  padding: 14px 16px;
+  border-radius: 19px !important;
+  padding: 12px 13px !important;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  box-shadow: none !important;
+  gap: 10px;
+  background: var(--glass-clear-bg) !important;
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: var(--tahoe-specular) !important;
 }
 
 .lg-col-title {
-  font-size: 12px;
+  font-family: var(--font-display) !important;
+  font-size: 11.5px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.055em;
   color: var(--mute);
 }
 
 .lg-composer-left .sj-form-grid-v2 {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
 }
 
 .sj-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
 .sj-field > span {
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--ink-soft);
+  letter-spacing: -0.006em;
 }
 
-.lg-sj-shell input[type="text"],
-.lg-sj-shell input[type="number"],
-.lg-sj-shell input[type="date"],
-.lg-sj-shell input[type="search"],
-.lg-sj-shell textarea,
-.lg-sj-shell select,
-#vMain input[type="text"],
-#vMain input[type="number"],
-#vMain input[type="search"],
-#vMain select,
+/* Tahoe Modular Glass Field Tiles in Thông tin lô hàng & Note */
+.lg-composer-left .sj-field {
+  background: var(--tahoe-tile-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: 15px;
+  padding: 8px 11px 7px;
+  box-shadow: var(--tahoe-specular), 0 2px 10px rgba(15, 23, 42, 0.04);
+  transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+}
+
+.lg-composer-left .sj-field:hover {
+  background: var(--tahoe-tile-hover);
+}
+
+.lg-composer-left .sj-field:focus-within {
+  background: var(--tahoe-tile-hover);
+  border-color: var(--accent-fill) !important;
+  box-shadow: 0 0 0 3px rgba(0, 102, 214, 0.20), var(--tahoe-specular) !important;
+}
+
+.lg-composer-left .sj-field input,
+.lg-composer-left .sj-field textarea,
+.lg-composer-left .sj-field select {
+  width: 100%;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--ink) !important;
+  box-shadow: none !important;
+  padding: 1px 0 !important;
+  min-height: 22px;
+  font-size: 13px !important;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  border-radius: 0 !important;
+}
+
+.lg-composer-left .sj-field input:focus,
+.lg-composer-left .sj-field textarea:focus,
+.lg-composer-left .sj-field select:focus {
+  outline: none !important;
+  box-shadow: none !important;
+  border-color: transparent !important;
+}
+
+.lg-composer-left .sj-truck-combo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.lg-composer-left .sj-truck-quick {
+  width: auto !important;
+  max-width: 68px;
+  font-size: 11.5px !important;
+  font-weight: 600;
+  color: var(--accent-text) !important;
+  padding: 2px 4px !important;
+  border-radius: 8px !important;
+  background: var(--surface-alt) !important;
+  cursor: pointer;
+}
+
+.lg-sj-shell .sj-mega-panel input[type="text"],
+.lg-sj-shell .sj-mega-panel input[type="number"],
+.lg-sj-shell #sjSearch,
+.lg-sj-shell #sjBatchInput,
+.lg-sj-shell .sj-tariff-search,
+.lg-sj-shell .sj-tariff-select,
+#vMain .sidebar-search input,
 #vSet input[type="text"],
 #vSet textarea {
   background: var(--glass-input-bg) !important;
   color: var(--ink) !important;
   border: 1px solid var(--line-strong) !important;
-  border-radius: 10px;
+  border-radius: 12px;
 }
 
-.lg-sj-shell input:focus,
-.lg-sj-shell textarea:focus,
-.lg-sj-shell select:focus {
+.lg-sj-shell .sj-mega-panel input:focus,
+.lg-sj-shell #sjSearch:focus,
+.lg-sj-shell #sjBatchInput:focus,
+.lg-sj-shell .sj-tariff-search:focus,
+#vMain input:focus,
+#vMain select:focus,
+#vSet input:focus,
+#vSet textarea:focus {
   border-color: var(--accent-fill) !important;
   box-shadow: 0 0 0 3px rgba(0, 102, 214, 0.22) !important;
 }
 
-/* ----- Live 24h Visual Timeline Bar ----- */
+/* ----- Live 24h Visual Timeline Bar (Tahoe Glass Widget) ----- */
 .lg-timeline-box {
-  border-radius: 14px;
-  padding: 10px 12px;
-  background: var(--surface-alt);
-  border: 1px solid var(--line);
+  border-radius: 15px;
+  padding: 9px 12px;
+  background: var(--tahoe-tile-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--tahoe-specular), 0 2px 10px rgba(15, 23, 42, 0.04);
 }
 
 .lg-tl-head {
@@ -4465,21 +4583,45 @@ header.topbar {
   color: var(--accent-text) !important;
 }
 
-/* ----- Right Composer: Fees Grid + Steppers + Magenta CTA ----- */
+/* ----- Right Composer: macOS 26 Tahoe Modular Fee Tiles + Compact Tổng tạm tính ----- */
 .lg-composer-right .sj-fees-grid {
   display: grid !important;
   grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-  gap: 10px !important;
+  gap: 8px !important;
 }
 
 .lg-composer-right .sj-fee-item {
-  border-radius: 14px;
-  padding: 9px 11px;
-  background: var(--surface-alt);
-  border: 1px solid var(--line);
+  border-radius: 15px;
+  padding: 8px 11px;
+  background: var(--tahoe-tile-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--tahoe-specular), 0 2px 10px rgba(15, 23, 42, 0.04);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
+  transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.lg-composer-right .sj-fee-item:hover {
+  background: var(--tahoe-tile-hover);
+}
+
+.lg-composer-right .sj-fee-item:focus-within {
+  background: var(--tahoe-tile-hover);
+  border-color: var(--accent-fill) !important;
+  box-shadow: 0 0 0 3px rgba(0, 102, 214, 0.20), var(--tahoe-specular) !important;
+}
+
+.lg-composer-right .sj-fee-item > input[type="text"],
+.lg-composer-right .sj-fee-item .sj-date-pair input[type="date"] {
+  border: 0 !important;
+  background: rgba(148, 163, 184, 0.10) !important;
+  color: var(--ink) !important;
+  border-radius: 10px !important;
+  padding: 5px 9px !important;
+  font-size: 12.5px !important;
+  font-weight: 600;
+  box-shadow: none !important;
 }
 
 .lg-composer-right .sj-shell-range,
@@ -4495,7 +4637,7 @@ header.topbar {
 }
 
 .sj-fee-lbl {
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--ink-soft);
 }
@@ -4509,37 +4651,42 @@ header.topbar {
 
 .lg-stepper {
   display: grid;
-  grid-template-columns: 30px minmax(0, 1fr) 30px;
+  grid-template-columns: 26px minmax(0, 1fr) 26px;
   align-items: center;
   gap: 4px;
-  background: var(--glass-input-bg);
-  border: 1px solid var(--line-strong);
-  border-radius: 10px;
-  padding: 2px;
+  height: 30px;
+  background: rgba(148, 163, 184, 0.12);
+  border: 1px solid var(--glass-hairline);
+  border-radius: 999px;
+  padding: 2px 3px;
 }
 
 .lg-stepper input {
   border: 0 !important;
   background: transparent !important;
+  color: var(--ink) !important;
   text-align: center;
+  font-size: 13px !important;
   font-weight: 700;
-  padding: 4px 2px !important;
+  padding: 2px !important;
   box-shadow: none !important;
   min-width: 0;
 }
 
 .lg-step-btn {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
   border: 0;
-  background: rgba(148, 163, 184, 0.16);
+  background: var(--glass-lens-bg);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.10);
   color: var(--ink);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   cursor: pointer;
   display: grid;
   place-items: center;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
 .lg-step-btn:hover {
@@ -4547,27 +4694,35 @@ header.topbar {
   color: #ffffff;
 }
 
+/* Compact Tổng tạm tính matching the fee tiles above */
 .lg-composer-right .sj-composer-foot {
-  margin-top: auto;
-  padding: 12px 14px !important;
-  border-radius: 16px;
-  background: var(--surface-alt);
-  border: 1px solid var(--line);
+  margin-top: 2px;
+  padding: 8px 11px !important;
+  border-radius: 15px !important;
+  background: var(--tahoe-tile-bg) !important;
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: var(--tahoe-specular), 0 2px 10px rgba(15, 23, 42, 0.04) !important;
+  min-height: 54px;
   display: flex !important;
   align-items: center !important;
   justify-content: space-between !important;
-  gap: 12px;
+  gap: 10px;
 }
 
 .sj-draft-total small {
   display: block;
   font-size: 11px;
+  font-weight: 600;
+  line-height: 1.15;
   color: var(--mute);
 }
 
 .sj-draft-total strong {
-  font-size: 18px;
-  font-weight: 800;
+  font-family: var(--font-display) !important;
+  font-size: 15.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.022em;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
@@ -4577,9 +4732,11 @@ header.topbar {
   border-color: var(--brand-magenta) !important;
   color: #ffffff !important;
   border-radius: 999px !important;
-  padding: 10px 18px !important;
+  height: 34px !important;
+  padding: 0 14px !important;
+  font-size: 12.5px !important;
   font-weight: 700 !important;
-  box-shadow: 0 8px 20px rgba(176, 37, 110, 0.30);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 6px 16px rgba(176, 37, 110, 0.28);
 }
 
 .lg-btn-magenta:hover:not(:disabled) {
@@ -4956,48 +5113,249 @@ header.topbar {
 .lg-spot-amt { font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .lg-spot-empty { padding: 20px; text-align: center; color: var(--mute); font-size: 13px; }
 
-/* ----- Tab 1 (Daily) & Tab 3 (Company) Unified Liquid Glass Polish ----- */
+/* ----- Tab 1 (Bảng kê Daily) & Tab 3 (Thông tin công ty) macOS 26 Tahoe Liquid Glass Sync ----- */
 #vMain .drop-card,
 #vMain .file-bar,
-#vMain .kpi,
 #vMain .sidebar,
 #vMain .controls-card,
 #vMain .preview-card,
 #vSet .settings-card {
-  background: var(--glass-regular-bg) !important;
-  backdrop-filter: blur(22px) saturate(170%);
-  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  background: var(--tahoe-card-bg) !important;
+  backdrop-filter: blur(28px) saturate(185%);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
   border: 1px solid var(--glass-border) !important;
-  box-shadow: var(--glass-shadow) !important;
-  border-radius: 20px;
+  box-shadow: var(--tahoe-specular), var(--tahoe-ring) !important;
+  border-radius: 24px !important;
 }
 
-#vMain .drop-icon,
-#vMain .file-badge {
-  background: var(--surface-alt) !important;
+#vMain .drop-card {
+  border-style: dashed !important;
+  border-width: 1.5px !important;
+  border-radius: 26px !important;
+}
+
+#vMain .drop-card.on {
+  border-color: var(--accent-fill) !important;
+  background: var(--tahoe-tile-hover) !important;
+}
+
+#vMain .drop-card h1,
+#vSet .settings-head h2 {
+  font-family: var(--font-display) !important;
+  letter-spacing: -0.022em;
+  color: var(--ink) !important;
+}
+
+#vMain .drop-icon {
+  border-radius: 18px !important;
+  background: var(--tahoe-tile-bg) !important;
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--tahoe-specular);
   color: var(--accent-text) !important;
 }
 
-#vMain .fac-item:hover {
-  background: var(--surface-alt) !important;
+#vMain .file-bar {
+  border-radius: 18px !important;
+  padding: 10px 14px;
 }
 
-#vMain .fac-item.on {
-  background: var(--accent-fill) !important;
+#vMain .file-badge {
+  background: var(--tahoe-tile-bg) !important;
+  border: 1px solid var(--glass-border);
+  color: var(--accent-text) !important;
+  border-radius: 999px !important;
+  padding: 4px 12px;
+}
+
+#vMain .kpis .kpi {
+  background: var(--tahoe-tile-bg) !important;
+  backdrop-filter: blur(20px) saturate(170%);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: var(--tahoe-specular), 0 4px 14px rgba(15, 23, 42, 0.05) !important;
+  border-radius: 18px !important;
+}
+
+#vMain .kpi strong {
+  font-family: var(--font-display) !important;
+  letter-spacing: -0.022em;
+  color: var(--ink) !important;
+}
+
+#vMain .kpi.kpi-warn strong { color: var(--warn) !important; }
+#vMain .kpi.kpi-ok strong { color: var(--accent) !important; }
+
+#vMain .sidebar-search input {
+  border-radius: 999px !important;
+  padding: 7px 12px !important;
+}
+
+#vMain .fb {
+  background: var(--tahoe-tile-bg) !important;
+  border: 1px solid var(--glass-hairline) !important;
+  border-radius: 14px !important;
+  color: var(--ink) !important;
+}
+
+#vMain .fb:hover {
+  background: var(--tahoe-tile-hover) !important;
+  border-color: var(--glass-border) !important;
+}
+
+#vMain .fb.sel {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0) 58%), var(--accent-fill) !important;
+  border-color: var(--accent-fill) !important;
   color: #ffffff !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), 0 6px 16px rgba(0, 102, 214, 0.26);
+}
+
+#vMain .ctrl-section {
+  border-bottom-color: var(--glass-hairline) !important;
+}
+
+#vMain .ctrl-label strong {
+  color: var(--ink) !important;
+}
+
+#vMain .fx-grid .field,
+#vMain .fx-avg-box,
+#vSet .settings-grid label {
+  background: var(--tahoe-tile-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: 15px;
+  padding: 8px 11px 7px;
+  box-shadow: var(--tahoe-specular), 0 2px 10px rgba(15, 23, 42, 0.04);
+  transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+#vMain .fx-grid .field:hover,
+#vSet .settings-grid label:hover {
+  background: var(--tahoe-tile-hover);
+}
+
+#vMain .fx-grid .field:focus-within,
+#vSet .settings-grid label:focus-within {
+  background: var(--tahoe-tile-hover);
+  border-color: var(--accent-fill) !important;
+  box-shadow: 0 0 0 3px rgba(0, 102, 214, 0.20), var(--tahoe-specular) !important;
+}
+
+#vMain .fx-grid .field span,
+#vMain .fx-avg-box span,
+#vSet .settings-grid label span {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-soft) !important;
+}
+
+#vMain .fx-grid .field input,
+#vSet .settings-grid label input,
+#vSet .settings-grid label textarea {
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--ink) !important;
+  box-shadow: none !important;
+  padding: 2px 0 !important;
+  font-weight: 600;
+  border-radius: 0 !important;
+}
+
+#vMain .fx-grid .field input:focus,
+#vSet .settings-grid label input:focus,
+#vSet .settings-grid label textarea:focus {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+#vMain .fx-avg-box strong {
+  color: var(--accent-text) !important;
+  font-size: 15.5px;
+}
+
+#vMain .filter-row .field-inline {
+  background: var(--tahoe-tile-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: 13px;
+  padding: 5px 10px;
+  box-shadow: var(--tahoe-specular);
+}
+
+#vMain .filter-row .field-inline input {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 2px 4px !important;
+}
+
+#vMain .tax-rate-field input[type="number"] {
+  background: var(--glass-input-bg) !important;
+  border: 1px solid var(--line-strong) !important;
+  border-radius: 10px !important;
+  padding: 4px 8px !important;
+}
+
+#vMain .chip {
+  background: var(--tahoe-tile-bg) !important;
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: var(--tahoe-specular);
+  color: var(--ink-soft) !important;
+}
+
+#vMain .chip:hover {
+  background: var(--tahoe-tile-hover) !important;
+  color: var(--ink) !important;
+}
+
+#vMain .chip[aria-pressed="true"] {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0) 58%), var(--accent-fill) !important;
+  border-color: var(--accent-fill) !important;
+  color: #ffffff !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 4px 12px rgba(0, 102, 214, 0.24);
+}
+
+#vMain .ctrl-actions {
+  background: var(--glass-clear-bg) !important;
+  padding: 12px 16px;
+}
+
+.lg-pill-action,
+#vMain .btn:not(.lg-goo-cta):not(.link-btn) {
+  border-radius: 999px !important;
+  background: var(--tahoe-tile-bg) !important;
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: var(--tahoe-specular) !important;
+  color: var(--ink) !important;
+  font-weight: 600 !important;
+}
+
+.lg-pill-action:hover:not(:disabled),
+#vMain .btn:not(.lg-goo-cta):not(.link-btn):hover:not(:disabled) {
+  background: var(--tahoe-tile-hover) !important;
+}
+
+.lg-goo-cta {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0) 58%), var(--accent-fill) !important;
+  border-color: var(--accent-fill) !important;
+  color: #ffffff !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), 0 8px 22px rgba(0, 102, 214, 0.30) !important;
+}
+
+.lg-goo-cta:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0) 58%), var(--accent-fill-hover) !important;
+  border-color: var(--accent-fill-hover) !important;
 }
 
 #vMain .banner-ai {
   color: var(--ink) !important;
 }
 
-.btn-primary {
+.btn-primary:not(.lg-goo-cta):not(.lg-btn-magenta) {
   background: var(--accent-fill) !important;
   border-color: var(--accent-fill) !important;
   color: #ffffff !important;
 }
 
-.btn-primary:hover:not(:disabled) {
+.btn-primary:not(.lg-goo-cta):not(.lg-btn-magenta):hover:not(:disabled) {
   background: var(--accent-fill-hover) !important;
   border-color: var(--accent-fill-hover) !important;
 }
@@ -5209,9 +5567,28 @@ button.btn.lg-btn-magenta:hover:not(:disabled),
 .lg-sj-shell .sj-batch-table th,
 .lg-sj-shell .sj-tariff-dir th,
 .lg-sj-shell .sj-tariff-mini th {
-  background: var(--surface-alt) !important;
+  background: var(--surface-solid) !important;
   color: var(--ink-soft) !important;
   border-color: var(--line) !important;
+}
+
+.lg-sj-shell .sj-tariff-dir th:first-child,
+.lg-sj-shell .sj-tariff-dir td:first-child,
+.lg-sj-shell .sj-tariff-mini th:first-child,
+.lg-sj-shell .sj-tariff-mini td:first-child {
+  position: sticky;
+  left: 0;
+  box-shadow: 1px 0 0 var(--line);
+}
+
+.lg-sj-shell .sj-tariff-dir td:first-child,
+.lg-sj-shell .sj-tariff-mini td:first-child {
+  z-index: 2;
+}
+
+.lg-sj-shell .sj-tariff-dir th:first-child,
+.lg-sj-shell .sj-tariff-mini th:first-child {
+  z-index: 5;
 }
 
 .lg-sj-shell .sj-batch-table td,
@@ -5275,6 +5652,7 @@ button.btn.lg-btn-magenta:hover:not(:disabled),
 .sj-sheet,
 .sheet,
 #printArea {
+  font-family: "Times New Roman", Times, serif !important;
   background: #ffffff !important;
   color: #000000 !important;
   color-scheme: light !important;
@@ -5283,6 +5661,7 @@ button.btn.lg-btn-magenta:hover:not(:disabled),
 .sj-sheet *,
 #prev .sheet *,
 #printArea * {
+  font-family: "Times New Roman", Times, serif !important;
   color-scheme: light !important;
 }
 

@@ -2681,9 +2681,9 @@
 
               <!-- Chế độ A: 2-Column Split Composer -->
               <div id="sjFormWrap" class="sj-composer-body lg-composer-split">
-                <!-- Left Column: Thông tin chuyến & Timeline 24h -->
+                <!-- Left Column: Thông tin lô hàng & Timeline 24h -->
                 <div class="lg-composer-col lg-composer-left glass-clear">
-                  <div class="lg-col-title">Thông tin vận hành</div>
+                  <div class="lg-col-title">Thông tin lô hàng</div>
                   <div class="sj-form-grid-v2">
                     <label class="sj-field">
                       <span>Booking Ref</span>
@@ -3874,7 +3874,16 @@
             <div class="lg-mf-item"><span>${sjState.vatOn ? `VAT ${round3(sum.vatRate)}%` : "Không VAT"}</span><strong>${fmt(sum.vatTax)} đ</strong></div>
             <div class="lg-mf-item grand"><span>Tổng sau thuế</span><strong>${fmt(sum.grandTotal)} đ</strong></div>
           </div>
-          <button type="button" class="btn btn-primary lg-btn-primary" id="sjExcelBtnInline">Xuất Excel 18 cột ↗</button>
+          <div class="lg-goo-wrap">
+            <button type="button" class="btn btn-primary lg-btn lg-btn-primary lg-goo-cta" id="sjExcelBtnInline">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              <span>Xuất Excel</span>
+            </button>
+          </div>
         </div>
       </div>
     `;

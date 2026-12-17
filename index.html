@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Ligentia WorkSpace · Bảng kê phí</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="styles.css?v=20261216c">
+  <link rel="stylesheet" href="styles.css?v=20261217a">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 </head>
@@ -55,7 +55,7 @@
             <div class="lg-pill-group glass-clear glass-specular">
               <span id="srvStatus" class="srv-pill lg-srv-pill" title="Trạng thái máy chủ VCB & Gemini AI">Đang kiểm tra máy chủ...</span>
               <span class="lg-group-sep" aria-hidden="true"></span>
-              <button type="button" class="btn btn-primary lg-btn lg-btn-primary" id="pick">Chọn file Excel</button>
+              <button type="button" class="btn btn-primary lg-btn lg-btn-primary lg-goo-cta" id="pick">Chọn file Excel</button>
             </div>
           </div>
         </div>
@@ -78,7 +78,7 @@
             <h1>Tải file bảng kê lên để bắt đầu</h1>
             <p>Kéo thả file <code>.xlsx</code>, <code>.xls</code> hoặc <code>.csv</code> vào đây. Hệ thống tự nhận diện loại phí, lọc dòng Posted, tra tỉ giá Vietcombank và xuất bảng kê chuẩn.</p>
             <div class="drop-actions">
-              <button type="button" class="btn btn-primary" id="dropBtn">Chọn file từ máy</button>
+              <button type="button" class="btn btn-primary lg-btn lg-btn-primary lg-goo-cta" id="dropBtn">Chọn file từ máy</button>
               <button type="button" class="btn btn-ghost" id="loadSample">Dùng dữ liệu mẫu</button>
             </div>
           </div>
@@ -166,12 +166,12 @@
                       <input id="dto" type="date">
                     </label>
                     <button type="button" class="btn btn-sm btn-ghost" id="dclr">Xoá lọc</button>
-                    <label class="check-inline">
-                      <input id="incu" type="checkbox" checked>
+                    <label class="check-inline lg-switch-row">
+                      <input id="incu" class="lg-switch" type="checkbox" checked>
                       <span>Gồm kỳ trước</span>
                     </label>
-                    <label class="check-inline" title="Bật nếu muốn xem cả dòng chưa Posted">
-                      <input id="inclAll" type="checkbox">
+                    <label class="check-inline lg-switch-row" title="Bật nếu muốn xem cả dòng chưa Posted">
+                      <input id="inclAll" class="lg-switch" type="checkbox">
                       <span>Tính cả chưa Posted</span>
                     </label>
                   </div>
@@ -189,8 +189,8 @@
                 <!-- Row 4: VAT / Tax Options -->
                 <div class="ctrl-section tax-section">
                   <div class="tax-left">
-                    <label class="check-inline">
-                      <input id="vatOn" type="checkbox" checked>
+                    <label class="check-inline lg-switch-row">
+                      <input id="vatOn" class="lg-switch" type="checkbox" checked>
                       <strong>Tính thuế GTGT (VAT)</strong>
                     </label>
                     <label class="field-inline tax-rate-field">
@@ -205,12 +205,21 @@
                 <!-- Row 5: Export Actions -->
                 <div class="ctrl-actions">
                   <div class="btn-group">
-                    <button type="button" class="btn btn-primary" id="pr1">In / Lưu PDF</button>
-                    <button type="button" class="btn" id="x1">Tải Excel (.xlsx)</button>
+                    <button type="button" class="btn lg-pill-action" id="pr1">In / Lưu PDF</button>
+                    <div class="lg-goo-wrap">
+                      <button type="button" class="btn btn-primary lg-btn lg-btn-primary lg-goo-cta" id="x1">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                          <polyline points="7 10 12 15 17 10"></polyline>
+                          <line x1="12" y1="15" x2="12" y2="3"></line>
+                        </svg>
+                        <span>Tải Excel (.xlsx)</span>
+                      </button>
+                    </div>
                   </div>
                   <div class="btn-group">
-                    <button type="button" class="btn btn-ghost" id="prA">In tất cả</button>
-                    <button type="button" class="btn btn-ghost" id="xA">Excel tất cả</button>
+                    <button type="button" class="btn btn-ghost lg-pill-action" id="prA">In tất cả</button>
+                    <button type="button" class="btn btn-ghost lg-pill-action" id="xA">Excel tất cả</button>
                   </div>
                 </div>
               </div>
@@ -286,8 +295,8 @@
 
   <div id="lgToastStack" class="lg-toast-stack" aria-live="polite"></div>
   <div id="printArea"></div>
-  <script src="core.js?v=20261216c"></script>
-  <script src="bang-ke-daily.js?v=20261216c"></script>
-  <script src="bang-ke-sunjune.js?v=20261216c"></script>
+  <script src="core.js?v=20261217a"></script>
+  <script src="bang-ke-daily.js?v=20261217a"></script>
+  <script src="bang-ke-sunjune.js?v=20261217a"></script>
 </body>
 </html>
