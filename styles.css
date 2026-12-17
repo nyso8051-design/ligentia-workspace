@@ -3540,27 +3540,28 @@ button:focus-visible,
   --ai-line: rgba(99, 102, 241, 0.26);
 
   /* Optical Glass & macOS 26 Tahoe Modular Tile Tokens */
-  --glass-clear-bg: rgba(255, 255, 255, 0.34);
-  --glass-regular-bg: rgba(255, 255, 255, 0.42);
+  --glass-clear-bg: linear-gradient(165deg, rgba(255, 255, 255, 0.44) 0%, rgba(255, 255, 255, 0.26) 54%, rgba(255, 255, 255, 0.34) 100%);
+  --glass-regular-bg: linear-gradient(165deg, rgba(255, 255, 255, 0.48) 0%, rgba(255, 255, 255, 0.30) 52%, rgba(255, 255, 255, 0.38) 100%);
   --glass-sheet-bg: rgba(255, 255, 255, 0.90);
-  --glass-border: rgba(255, 255, 255, 0.72);
-  --glass-outer-border: rgba(255, 255, 255, 0.74);
-  --glass-rim-bright: rgba(255, 255, 255, 0.94);
-  --glass-rim-soft: rgba(110, 180, 255, 0.42);
-  --glass-hairline: rgba(15, 23, 42, 0.10);
+  --glass-border: rgba(255, 255, 255, 0.44);
+  --glass-outer-border: rgba(15, 34, 68, 0.055);
+  --glass-rim-bright: rgba(255, 255, 255, 0.62);
+  --glass-rim-soft: rgba(125, 190, 255, 0.24);
+  --glass-rim-grad: linear-gradient(152deg, rgba(255, 255, 255, 0.68) 0%, rgba(255, 255, 255, 0.22) 28%, rgba(255, 255, 255, 0.04) 56%, rgba(160, 210, 255, 0.16) 84%, rgba(255, 255, 255, 0.38) 100%);
+  --glass-hairline: rgba(15, 23, 42, 0.08);
   --glass-input-bg: rgba(255, 255, 255, 0.82);
-  --glass-shadow: 0 14px 36px -10px rgba(15, 34, 68, 0.20), 0 4px 12px rgba(15, 34, 68, 0.08);
+  --glass-shadow: 0 12px 32px -12px rgba(15, 34, 68, 0.16), 0 3px 10px -2px rgba(15, 34, 68, 0.06);
   --glass-lens-bg: rgba(255, 255, 255, 0.84);
-  --glass-lens-shadow: inset 0 1.5px 1px rgba(255, 255, 255, 0.98), inset 0 -1px 1px rgba(120, 190, 255, 0.34), 0 4px 12px rgba(15, 34, 68, 0.14);
-  --bg-window: rgba(255, 255, 255, 0.18);
-  --tahoe-card-bg: rgba(255, 255, 255, 0.36);
-  --tahoe-pane-bg: rgba(255, 255, 255, 0.20);
-  --tahoe-pane-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 2px 10px rgba(15, 36, 76, 0.05);
-  --tahoe-tile-bg: rgba(255, 255, 255, 0.48);
-  --tahoe-tile-hover: rgba(255, 255, 255, 0.74);
-  --tahoe-tile-shadow: 0 6px 18px -6px rgba(15, 36, 76, 0.14), 0 1px 3px rgba(15, 36, 76, 0.06);
-  --tahoe-specular: inset 0 1.5px 0.5px rgba(255, 255, 255, 0.90), inset 0 -1px 0 rgba(120, 188, 255, 0.34);
-  --tahoe-ring: 0 0 0 0.5px rgba(15, 36, 76, 0.08), 0 18px 42px -14px rgba(15, 36, 76, 0.18), 0 4px 12px -4px rgba(15, 36, 76, 0.08);
+  --glass-lens-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.94), inset 0 -1px 1px rgba(120, 190, 255, 0.28), 0 4px 12px rgba(15, 34, 68, 0.12);
+  --bg-window: linear-gradient(160deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.14) 52%, rgba(255, 255, 255, 0.20) 100%);
+  --tahoe-card-bg: linear-gradient(165deg, rgba(255, 255, 255, 0.46) 0%, rgba(255, 255, 255, 0.28) 54%, rgba(255, 255, 255, 0.36) 100%);
+  --tahoe-pane-bg: linear-gradient(165deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.15) 55%, rgba(255, 255, 255, 0.22) 100%);
+  --tahoe-pane-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.42), inset 0 10px 22px -14px rgba(255, 255, 255, 0.36), inset 0 -1px 1px rgba(120, 185, 255, 0.12);
+  --tahoe-tile-bg: linear-gradient(168deg, rgba(255, 255, 255, 0.62) 0%, rgba(255, 255, 255, 0.42) 56%, rgba(255, 255, 255, 0.50) 100%);
+  --tahoe-tile-hover: linear-gradient(168deg, rgba(255, 255, 255, 0.80) 0%, rgba(255, 255, 255, 0.62) 56%, rgba(255, 255, 255, 0.72) 100%);
+  --tahoe-tile-shadow: 0 6px 18px -8px rgba(15, 36, 76, 0.12), 0 1px 3px rgba(15, 36, 76, 0.05), 0 0 0 0.5px rgba(15, 36, 76, 0.045);
+  --tahoe-specular: inset 0 1px 1px rgba(255, 255, 255, 0.56), inset 0 8px 18px -10px rgba(255, 255, 255, 0.44), inset 0 -1px 1px rgba(110, 178, 255, 0.14);
+  --tahoe-ring: 0 16px 38px -16px rgba(15, 36, 76, 0.16), 0 4px 12px -4px rgba(15, 36, 76, 0.06);
   --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-elastic: cubic-bezier(0.34, 1.56, 0.64, 1);
   --dock-w: 66px;
@@ -3601,27 +3602,28 @@ button:focus-visible,
     --ai-bg: rgba(99, 102, 241, 0.20);
     --ai-line: rgba(129, 140, 248, 0.35);
 
-    --glass-clear-bg: rgba(20, 32, 56, 0.34);
-    --glass-regular-bg: rgba(18, 28, 48, 0.48);
+    --glass-clear-bg: linear-gradient(165deg, rgba(32, 48, 78, 0.42) 0%, rgba(18, 30, 52, 0.28) 54%, rgba(24, 38, 66, 0.36) 100%);
+    --glass-regular-bg: linear-gradient(165deg, rgba(28, 42, 70, 0.54) 0%, rgba(16, 26, 46, 0.38) 52%, rgba(22, 34, 58, 0.46) 100%);
     --glass-sheet-bg: rgba(18, 26, 44, 0.92);
-    --glass-border: rgba(255, 255, 255, 0.22);
-    --glass-outer-border: rgba(255, 255, 255, 0.22);
-    --glass-rim-bright: rgba(255, 255, 255, 0.36);
-    --glass-rim-soft: rgba(120, 200, 255, 0.18);
-    --glass-hairline: rgba(255, 255, 255, 0.11);
+    --glass-border: rgba(255, 255, 255, 0.13);
+    --glass-outer-border: rgba(255, 255, 255, 0.08);
+    --glass-rim-bright: rgba(255, 255, 255, 0.24);
+    --glass-rim-soft: rgba(120, 200, 255, 0.12);
+    --glass-rim-grad: linear-gradient(152deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.10) 28%, rgba(255, 255, 255, 0.02) 56%, rgba(120, 195, 255, 0.10) 84%, rgba(255, 255, 255, 0.16) 100%);
+    --glass-hairline: rgba(255, 255, 255, 0.10);
     --glass-input-bg: rgba(12, 19, 32, 0.78);
     --glass-shadow: 0 18px 44px -10px rgba(0, 0, 0, 0.56), 0 4px 12px rgba(0, 0, 0, 0.30);
     --glass-lens-bg: rgba(255, 255, 255, 0.22);
-    --glass-lens-shadow: inset 0 1.5px 1px rgba(255, 255, 255, 0.48), inset 0 -1px 1px rgba(120, 200, 255, 0.18), 0 4px 14px rgba(0, 0, 0, 0.36);
-    --bg-window: rgba(10, 16, 32, 0.34);
-    --tahoe-card-bg: rgba(16, 26, 46, 0.44);
-    --tahoe-pane-bg: rgba(12, 20, 38, 0.28);
-    --tahoe-pane-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 2px 10px rgba(0, 0, 0, 0.26);
-    --tahoe-tile-bg: rgba(26, 40, 68, 0.44);
-    --tahoe-tile-hover: rgba(40, 58, 94, 0.68);
-    --tahoe-tile-shadow: 0 8px 22px -6px rgba(0, 0, 0, 0.42), 0 1px 4px rgba(0, 0, 0, 0.24);
-    --tahoe-specular: inset 0 1.5px 0.5px rgba(255, 255, 255, 0.26), inset 0 -1px 0 rgba(120, 200, 255, 0.12);
-    --tahoe-ring: 0 0 0 0.5px rgba(255, 255, 255, 0.16), 0 18px 42px -12px rgba(0, 0, 0, 0.52);
+    --glass-lens-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.40), inset 0 -1px 1px rgba(120, 200, 255, 0.16), 0 4px 14px rgba(0, 0, 0, 0.36);
+    --bg-window: linear-gradient(160deg, rgba(16, 26, 48, 0.40) 0%, rgba(10, 16, 32, 0.28) 54%, rgba(14, 22, 42, 0.34) 100%);
+    --tahoe-card-bg: linear-gradient(165deg, rgba(26, 40, 68, 0.52) 0%, rgba(15, 24, 44, 0.38) 54%, rgba(20, 32, 56, 0.46) 100%);
+    --tahoe-pane-bg: linear-gradient(165deg, rgba(18, 28, 52, 0.34) 0%, rgba(12, 20, 38, 0.22) 55%, rgba(15, 24, 44, 0.28) 100%);
+    --tahoe-pane-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.12), inset 0 10px 22px -14px rgba(255, 255, 255, 0.08), inset 0 -1px 1px rgba(0, 0, 0, 0.22);
+    --tahoe-tile-bg: linear-gradient(168deg, rgba(36, 52, 84, 0.54) 0%, rgba(24, 38, 64, 0.40) 56%, rgba(30, 46, 76, 0.48) 100%);
+    --tahoe-tile-hover: linear-gradient(168deg, rgba(48, 68, 108, 0.72) 0%, rgba(36, 54, 88, 0.58) 56%, rgba(42, 62, 100, 0.66) 100%);
+    --tahoe-tile-shadow: 0 8px 22px -8px rgba(0, 0, 0, 0.42), 0 1px 4px rgba(0, 0, 0, 0.24), 0 0 0 0.5px rgba(255, 255, 255, 0.06);
+    --tahoe-specular: inset 0 1px 1px rgba(255, 255, 255, 0.18), inset 0 8px 18px -10px rgba(255, 255, 255, 0.10), inset 0 -1px 1px rgba(120, 200, 255, 0.08);
+    --tahoe-ring: 0 18px 42px -14px rgba(0, 0, 0, 0.50), 0 4px 12px -4px rgba(0, 0, 0, 0.28);
   }
 }
 
@@ -3657,27 +3659,28 @@ button:focus-visible,
   --ai-bg: rgba(99, 102, 241, 0.20);
   --ai-line: rgba(129, 140, 248, 0.35);
 
-  --glass-clear-bg: rgba(20, 32, 56, 0.34);
-  --glass-regular-bg: rgba(18, 28, 48, 0.48);
+  --glass-clear-bg: linear-gradient(165deg, rgba(32, 48, 78, 0.42) 0%, rgba(18, 30, 52, 0.28) 54%, rgba(24, 38, 66, 0.36) 100%);
+  --glass-regular-bg: linear-gradient(165deg, rgba(28, 42, 70, 0.54) 0%, rgba(16, 26, 46, 0.38) 52%, rgba(22, 34, 58, 0.46) 100%);
   --glass-sheet-bg: rgba(18, 26, 44, 0.92);
-  --glass-border: rgba(255, 255, 255, 0.22);
-  --glass-outer-border: rgba(255, 255, 255, 0.22);
-  --glass-rim-bright: rgba(255, 255, 255, 0.36);
-  --glass-rim-soft: rgba(120, 200, 255, 0.18);
-  --glass-hairline: rgba(255, 255, 255, 0.11);
+  --glass-border: rgba(255, 255, 255, 0.13);
+  --glass-outer-border: rgba(255, 255, 255, 0.08);
+  --glass-rim-bright: rgba(255, 255, 255, 0.24);
+  --glass-rim-soft: rgba(120, 200, 255, 0.12);
+  --glass-rim-grad: linear-gradient(152deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.10) 28%, rgba(255, 255, 255, 0.02) 56%, rgba(120, 195, 255, 0.10) 84%, rgba(255, 255, 255, 0.16) 100%);
+  --glass-hairline: rgba(255, 255, 255, 0.10);
   --glass-input-bg: rgba(12, 19, 32, 0.78);
   --glass-shadow: 0 18px 44px -10px rgba(0, 0, 0, 0.56), 0 4px 12px rgba(0, 0, 0, 0.30);
   --glass-lens-bg: rgba(255, 255, 255, 0.22);
-  --glass-lens-shadow: inset 0 1.5px 1px rgba(255, 255, 255, 0.48), inset 0 -1px 1px rgba(120, 200, 255, 0.18), 0 4px 14px rgba(0, 0, 0, 0.36);
-  --bg-window: rgba(10, 16, 32, 0.34);
-  --tahoe-card-bg: rgba(16, 26, 46, 0.44);
-  --tahoe-pane-bg: rgba(12, 20, 38, 0.28);
-  --tahoe-pane-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 2px 10px rgba(0, 0, 0, 0.26);
-  --tahoe-tile-bg: rgba(26, 40, 68, 0.44);
-  --tahoe-tile-hover: rgba(40, 58, 94, 0.68);
-  --tahoe-tile-shadow: 0 8px 22px -6px rgba(0, 0, 0, 0.42), 0 1px 4px rgba(0, 0, 0, 0.24);
-  --tahoe-specular: inset 0 1.5px 0.5px rgba(255, 255, 255, 0.26), inset 0 -1px 0 rgba(120, 200, 255, 0.12);
-  --tahoe-ring: 0 0 0 0.5px rgba(255, 255, 255, 0.16), 0 18px 42px -12px rgba(0, 0, 0, 0.52);
+  --glass-lens-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.40), inset 0 -1px 1px rgba(120, 200, 255, 0.16), 0 4px 14px rgba(0, 0, 0, 0.36);
+  --bg-window: linear-gradient(160deg, rgba(16, 26, 48, 0.40) 0%, rgba(10, 16, 32, 0.28) 54%, rgba(14, 22, 42, 0.34) 100%);
+  --tahoe-card-bg: linear-gradient(165deg, rgba(26, 40, 68, 0.52) 0%, rgba(15, 24, 44, 0.38) 54%, rgba(20, 32, 56, 0.46) 100%);
+  --tahoe-pane-bg: linear-gradient(165deg, rgba(18, 28, 52, 0.34) 0%, rgba(12, 20, 38, 0.22) 55%, rgba(15, 24, 44, 0.28) 100%);
+  --tahoe-pane-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.12), inset 0 10px 22px -14px rgba(255, 255, 255, 0.08), inset 0 -1px 1px rgba(0, 0, 0, 0.22);
+  --tahoe-tile-bg: linear-gradient(168deg, rgba(36, 52, 84, 0.54) 0%, rgba(24, 38, 64, 0.40) 56%, rgba(30, 46, 76, 0.48) 100%);
+  --tahoe-tile-hover: linear-gradient(168deg, rgba(48, 68, 108, 0.72) 0%, rgba(36, 54, 88, 0.58) 56%, rgba(42, 62, 100, 0.66) 100%);
+  --tahoe-tile-shadow: 0 8px 22px -8px rgba(0, 0, 0, 0.42), 0 1px 4px rgba(0, 0, 0, 0.24), 0 0 0 0.5px rgba(255, 255, 255, 0.06);
+  --tahoe-specular: inset 0 1px 1px rgba(255, 255, 255, 0.18), inset 0 8px 18px -10px rgba(255, 255, 255, 0.10), inset 0 -1px 1px rgba(120, 200, 255, 0.08);
+  --tahoe-ring: 0 18px 42px -14px rgba(0, 0, 0, 0.50), 0 4px 12px -4px rgba(0, 0, 0, 0.28);
 }
 
 html,
@@ -3800,10 +3803,11 @@ kbd,
     backdrop-filter: blur(16px) saturate(175%);
     border: 1px solid var(--glass-outer-border);
     box-shadow:
-      inset 0 1.5px 1px var(--glass-rim-bright),
+      inset 0 1px 1px var(--glass-rim-bright),
+      inset 0 16px 32px -20px rgba(255, 255, 255, 0.42),
       inset 0 -1px 1px var(--glass-rim-soft),
-      0 30px 80px -18px rgba(15, 36, 76, 0.24),
-      0 8px 24px -8px rgba(15, 36, 76, 0.10);
+      0 28px 72px -20px rgba(15, 36, 76, 0.20),
+      0 6px 20px -6px rgba(15, 36, 76, 0.08);
   }
   .lg-main {
     padding: 0 20px 36px;
@@ -3823,13 +3827,13 @@ kbd,
   padding: 6px 0 28px;
 }
 
-/* ----- Real Optical Liquid Glass Primitives (Refraction + Bevel Rim + Pointer Specular) ----- */
+/* ----- Real Optical Liquid Glass Primitives (Silky 1px Specular Rim + Soft Gloss) ----- */
 .glass-clear {
   position: relative;
   isolation: isolate;
   background: transparent;
   border: 0;
-  box-shadow: var(--glass-shadow);
+  box-shadow: 0 0 0 0.5px var(--glass-outer-border), var(--glass-shadow);
 }
 
 .glass-clear > * {
@@ -3850,9 +3854,13 @@ kbd,
   z-index: 0;
   pointer-events: none;
   background: var(--glass-clear-bg);
-  -webkit-backdrop-filter: blur(14px) saturate(190%);
-  backdrop-filter: blur(14px) saturate(190%);
-  backdrop-filter: url(#lg-refract-pill) blur(10px) saturate(195%) brightness(1.02);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.42),
+    inset 0 6px 14px -8px rgba(255, 255, 255, 0.34);
+  -webkit-backdrop-filter: blur(14px) saturate(185%);
+  backdrop-filter: blur(14px) saturate(185%);
+  backdrop-filter: url(#lg-refract-pill) blur(10px) saturate(190%) brightness(1.01);
+  transition: background-image 0.2s ease;
 }
 
 .glass-clear::after {
@@ -3860,22 +3868,27 @@ kbd,
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  z-index: 1;
+  z-index: 2;
   pointer-events: none;
-  border: 1px solid var(--glass-outer-border);
-  box-shadow:
-    inset 1.5px 1.5px 1px var(--glass-rim-bright),
-    inset -1.5px -1.5px 2px var(--glass-rim-soft),
-    inset 0 0 18px rgba(255, 255, 255, 0.18);
+  padding: 1px;
+  background: var(--glass-rim-grad);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
   transition: opacity 0.2s ease;
 }
 
-.glass-clear.glass-specular:hover::after {
-  background: radial-gradient(220px circle at var(--lg-mx, 35%) var(--lg-my, 0%), rgba(255, 255, 255, 0.34), transparent 68%);
+.glass-clear.glass-specular:hover::before {
+  background-image:
+    radial-gradient(220px circle at var(--lg-mx, 35%) var(--lg-my, 0%), rgba(255, 255, 255, 0.22), transparent 68%),
+    var(--glass-clear-bg);
 }
 
-:root[data-theme="dark"] .glass-clear.glass-specular:hover::after {
-  background: radial-gradient(220px circle at var(--lg-mx, 35%) var(--lg-my, 0%), rgba(255, 255, 255, 0.14), transparent 68%);
+:root[data-theme="dark"] .glass-clear.glass-specular:hover::before {
+  background-image:
+    radial-gradient(220px circle at var(--lg-mx, 35%) var(--lg-my, 0%), rgba(255, 255, 255, 0.10), transparent 68%),
+    var(--glass-clear-bg);
 }
 
 .glass-regular {
@@ -3884,21 +3897,36 @@ kbd,
   -webkit-backdrop-filter: blur(20px) saturate(185%);
   backdrop-filter: blur(20px) saturate(185%);
   backdrop-filter: url(#lg-refract-panel) blur(16px) saturate(185%) brightness(1.01);
-  border: 1px solid var(--glass-outer-border);
+  border: 0;
   box-shadow:
-    inset 1.5px 1.5px 1px var(--glass-rim-bright),
-    inset -1px -1px 2px var(--glass-rim-soft),
+    0 0 0 0.5px var(--glass-outer-border),
+    var(--tahoe-specular),
     var(--glass-shadow);
+}
+
+.glass-regular::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: 3;
+  pointer-events: none;
+  padding: 1px;
+  background: var(--glass-rim-grad);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
 }
 
 .glass-sheet-strong {
   background: var(--glass-sheet-bg);
   -webkit-backdrop-filter: blur(36px) saturate(200%);
   backdrop-filter: blur(36px) saturate(200%);
-  border: 1px solid var(--glass-outer-border);
+  border: 1px solid var(--glass-border);
   box-shadow:
-    inset 1.5px 1.5px 1px var(--glass-rim-bright),
-    inset -1px -1px 2px var(--glass-rim-soft),
+    inset 0 1px 1px var(--glass-rim-bright),
+    inset 0 -1px 1px var(--glass-rim-soft),
     0 22px 52px -12px rgba(10, 24, 52, 0.26);
 }
 
@@ -3926,7 +3954,7 @@ kbd,
   border-radius: inherit;
   pointer-events: none;
   opacity: 0;
-  background: radial-gradient(190px circle at var(--lg-mx, 50%) var(--lg-my, 0%), rgba(255, 255, 255, 0.40), transparent 68%);
+  background: radial-gradient(190px circle at var(--lg-mx, 50%) var(--lg-my, 0%), rgba(255, 255, 255, 0.24), transparent 68%);
   transition: opacity 0.2s ease;
 }
 
@@ -4515,10 +4543,11 @@ header.topbar::after,
 .lg-sj-shell .sj-card,
 .lg-sj-shell .sj-page-card {
   border-radius: 24px !important;
+  border: 0 !important;
   background: var(--tahoe-card-bg) !important;
   backdrop-filter: blur(22px) saturate(185%);
   -webkit-backdrop-filter: blur(22px) saturate(185%);
-  box-shadow: var(--tahoe-specular), var(--tahoe-ring) !important;
+  box-shadow: 0 0 0 0.5px var(--glass-outer-border), var(--tahoe-specular), var(--tahoe-ring) !important;
 }
 
 .lg-composer-split {
@@ -4535,8 +4564,15 @@ header.topbar::after,
   flex-direction: column;
   gap: 10px;
   background: var(--tahoe-pane-bg) !important;
-  border: 1px solid var(--glass-border) !important;
-  box-shadow: var(--tahoe-pane-shadow) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(175%);
+  backdrop-filter: blur(14px) saturate(175%);
+  border: 0 !important;
+  box-shadow: 0 0 0 0.5px var(--glass-outer-border), var(--tahoe-pane-shadow) !important;
+}
+
+.lg-composer-col.glass-clear::before {
+  content: none !important;
+  display: none !important;
 }
 
 .lg-col-title {
@@ -4803,6 +4839,16 @@ header.topbar::after,
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  background: var(--tahoe-tile-bg) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(180%);
+  backdrop-filter: blur(12px) saturate(180%);
+  border: 0 !important;
+  box-shadow: 0 0 0 0.5px var(--glass-outer-border), var(--tahoe-specular), var(--tahoe-tile-shadow) !important;
+}
+
+.lg-fee-sheet.glass-clear::before {
+  content: none !important;
+  display: none !important;
 }
 
 .lg-fee-row {
