@@ -449,7 +449,6 @@ const LG_TABS = {};
 let activeTab = "main";
 
 function notifyConfigChange() {
-  if ($("#bl") && cfg.logo) $("#bl").src = cfg.logo;
   if ($("#sl") && cfg.logo) $("#sl").src = cfg.logo;
   Object.values(LG_TABS).forEach((mod) => {
     try {
@@ -740,7 +739,6 @@ async function init() {
   applyThemeFromQuery();
   initOpticalRefractionMaps();
   initLiquidSpecularTracking();
-  if ($("#bl") && cfg.logo) $("#bl").src = cfg.logo;
   if ($("#sl") && cfg.logo) $("#sl").src = cfg.logo;
   fillFx();
   show(activeTab);

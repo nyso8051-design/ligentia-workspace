@@ -2547,7 +2547,7 @@
               <div class="lg-topbar-left">
                 <div class="lg-brand-pill glass-clear glass-specular" title="Ligentia WorkSpace · Bảng kê Sunjune">
                   <span class="lg-brand-logo">
-                    <img src="logo-ligentia.png" alt="Ligentia">
+                    <img src="brand-logo-ligentia.png?v=20261217i" alt="Ligentia">
                   </span>
                   <span class="lg-brand-sep" aria-hidden="true"></span>
                   <span class="lg-brand-meta">

@@ -923,7 +923,6 @@ function renderFactoryList() {
 }
 
 function render() {
-  if ($("#bl") && cfg.logo) $("#bl").src = cfg.logo;
   if ($("#sl") && cfg.logo) $("#sl").src = cfg.logo;
   updateFxUi();
   if (!data) return;
