@@ -1,25 +1,44 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
   <defs>
-    <linearGradient id="lgGrad" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#d9308a"/>
-      <stop offset="38%" stop-color="#6b68b8"/>
-      <stop offset="72%" stop-color="#2e97db"/>
-      <stop offset="100%" stop-color="#5bc096"/>
+    <linearGradient id="f72Back" x1="12" y1="36" x2="54" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8b1b5d"/>
+      <stop offset="52%" stop-color="#4e40b5"/>
+      <stop offset="100%" stop-color="#0270c4"/>
     </linearGradient>
-    <linearGradient id="lgSheen" x1="32" y1="2" x2="32" y2="34" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.34"/>
-      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    <linearGradient id="f72Gold" x1="20" y1="10" x2="57" y2="28" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4bd6ff"/>
+      <stop offset="55%" stop-color="#3cdba4"/>
+      <stop offset="100%" stop-color="#ffd447"/>
     </linearGradient>
-    <linearGradient id="lgRim" x1="10" y1="4" x2="54" y2="60" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.58"/>
-      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.14"/>
-      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.32"/>
+    <linearGradient id="f72Mid" x1="5" y1="22" x2="59" y2="39" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#eb2d8e"/>
+      <stop offset="35%" stop-color="#6c62d9"/>
+      <stop offset="72%" stop-color="#0073e6"/>
+      <stop offset="100%" stop-color="#32d6a8"/>
     </linearGradient>
+    <linearGradient id="f72Veil" x1="10" y1="18" x2="52" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.65"/>
+      <stop offset="48%" stop-color="#dbeafe" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.52"/>
+    </linearGradient>
+    <linearGradient id="f72Mist" x1="16" y1="32" x2="48" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ff85c8" stop-opacity="0.48"/>
+      <stop offset="100%" stop-color="#5eead4" stop-opacity="0.38"/>
+    </linearGradient>
+    <filter id="f72Drop" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="2.5" stdDeviation="2.0" flood-color="#091b36" flood-opacity="0.24"/>
+    </filter>
   </defs>
-  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#lgGrad)"/>
-  <rect x="2" y="2" width="60" height="32" rx="16" fill="url(#lgSheen)"/>
-  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" fill="none" stroke="url(#lgRim)" stroke-width="1.5"/>
-  <!-- Crisp geometric L monogram echoing Ligentia's curved lowercase l + WorkSpace gold accent -->
-  <path d="M21 16.5C21 14.84 22.34 13.5 24 13.5H27.5C28.88 13.5 30 14.62 30 16V41.5H41.5C43.16 41.5 44.5 42.84 44.5 44.5V47C44.5 48.66 43.16 50 41.5 50H24.5C22.57 50 21 48.43 21 46.5V16.5Z" fill="#ffffff"/>
-  <circle cx="43.5" cy="18.5" r="4.25" fill="#f0c238"/>
+  <g filter="url(#f72Drop)">
+    <path d="M11.5 40.5C21.5 32.5 37.5 34.5 53.5 49.5C41.5 58.2 23.2 56.5 11.5 40.5Z" fill="url(#f72Back)" fill-opacity="0.92"/>
+    <path d="M15.0 41.2C24.2 35.8 36.8 37.5 49.8 48.2C39.2 44.5 26.8 43.2 15.0 41.2Z" fill="#ffffff" fill-opacity="0.16"/>
+    <path d="M21.5 25.0C30.8 10.2 45.2 7.8 57.5 17.5C48.5 27.5 34.8 29.8 21.5 25.0Z" fill="url(#f72Gold)" fill-opacity="0.95"/>
+    <path d="M24.2 23.2C32.4 13.8 43.8 11.8 54.5 17.8C45.2 19.2 34.2 20.8 24.2 23.2Z" fill="#ffffff" fill-opacity="0.28"/>
+    <path d="M13.5 33.8C22.8 27.2 35.2 31.2 44.5 41.2C36.8 44.8 25.2 42.2 13.5 33.8Z" fill="url(#f72Mist)"/>
+    <path d="M4.5 28.0C14.8 13.2 29.5 15.8 38.5 29.2C45.8 39.8 52.8 40.2 59.8 32.5C52.2 47.2 37.5 48.8 26.8 35.8C19.2 26.6 11.8 25.2 4.5 28.0Z" fill="url(#f72Mid)"/>
+    <path d="M7.5 25.8C16.2 16.5 27.5 18.8 35.8 30.8C42.5 40.2 49.5 41.2 56.2 35.5C49.5 41.8 42.2 40.8 34.5 31.2C26.2 20.8 16.2 19.2 7.5 25.8Z" fill="url(#f72Veil)"/>
+    <path d="M6.8 25.2C16.0 15.5 28.4 17.6 37.4 29.8C44.8 39.5 51.8 40.0 58.0 34.2" stroke="#ffffff" stroke-opacity="0.72" stroke-width="0.75" stroke-linecap="round"/>
+    <path d="M24.0 21.8C32.5 12.2 44.0 10.5 55.2 17.0" stroke="#ffffff" stroke-opacity="0.72" stroke-width="0.75" stroke-linecap="round"/>
+    <path d="M14.5 41.5C24.5 45.2 37.5 48.0 49.5 51.2" stroke="#ffffff" stroke-opacity="0.38" stroke-width="0.65" stroke-linecap="round"/>
+  </g>
 </svg>
