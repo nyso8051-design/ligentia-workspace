@@ -175,6 +175,8 @@
   let searchQuery = "";
   let composerCollapsed = false;
   let activeSubPage = "work"; // "work" | "archive" | "tariff"
+  let stmtViewMode = "modern"; // "modern" | "excel"
+  let showSpotlight = false;
   let showQuickMenu = false;
   let showDateCal = false;
   let calViewYear = new Date().getFullYear();
@@ -2373,32 +2375,222 @@
     `;
   }
 
+  function positionLens(groupSel, lensSel, activeSel) {
+    if (typeof document === "undefined") return;
+    try {
+      const group = $(groupSel);
+      const lens = $(lensSel);
+      if (!group || !lens) return;
+      const active = group.querySelector(activeSel);
+      if (!active) {
+        lens.style.opacity = "0";
+        return;
+      }
+      const left = active.offsetLeft || 0;
+      const width = active.offsetWidth || 0;
+      if (width > 0) {
+        lens.style.opacity = "1";
+        lens.style.width = `${width}px`;
+        lens.style.transform = `translateX(${left - 3}px)`;
+      }
+    } catch {}
+  }
+
+  function refreshAllLenses() {
+    const run = () => {
+      positionLens("#sjSubnav", "#sjSubnavLens", ".sj-subnav-link.on");
+      positionLens("#sjModeSwitch", "#sjModeLens", ".sj-mode-btn.on");
+      positionLens("#sjViewSwitch", "#sjViewLens", ".sj-view-btn.on");
+    };
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
+    else run();
+  }
+
+  function fmtShortVnd(n) {
+    const v = Math.round(Number(n) || 0);
+    if (!v) return "0 đ";
+    if (Math.abs(v) >= 1000000) {
+      const tr = Math.round((v / 1000000) * 100) / 100;
+      return `${tr}tr`;
+    }
+    if (Math.abs(v) >= 1000 && v % 1000 === 0) return `${Math.round(v / 1000)}K`;
+    return `${fmt(v)} đ`;
+  }
+
+  function getWeekdayVi(shortDate) {
+    try {
+      if (!parseDateInfo(shortDate)) return "";
+      const iso = shortDateToIso(shortDate);
+      const d = new Date(`${iso}T00:00:00`);
+      if (isNaN(d.getTime())) return "";
+      return ["CN", "T2", "T3", "T4", "T5", "T6", "T7"][d.getDay()] || "";
+    } catch {
+      return "";
+    }
+  }
+
+  function renderTimelineBar() {
+    const box = $("#sjTimelineBox");
+    if (!box || !draft) return;
+    const inTok = splitTokens(draft.inTimesText || "")[0] || "";
+    const outTok = splitTokens(draft.outTimesText || "")[0] || "";
+    const truckTok = splitTruckTokens(draft.truckCode || "8T")[0] || "8T";
+    const inM = parseTimeToMins(inTok);
+    const outM0 = parseTimeToMins(outTok);
+    const ticks = [6, 9, 12, 15, 18, 21, 24]
+      .map((h) => `<span style="left:${(((h * 60 - 360) / 1080) * 100).toFixed(2)}%">${h}h</span>`)
+      .join("");
+
+    if (inM === null || outM0 === null) {
+      box.innerHTML = `
+        <div class="lg-tl-head">
+          <span>Timeline đóng hàng (6h–24h)</span>
+          <span class="lg-tl-badge muted">Chưa có giờ In / Out</span>
+        </div>
+        <div class="lg-tl-track">
+          <div class="lg-tl-lunch" style="left:${(((720 - 360) / 1080) * 100).toFixed(2)}%;width:${((60 / 1080) * 100).toFixed(2)}%" title="Nghỉ trưa 12:00–13:00"></div>
+        </div>
+        <div class="lg-tl-ticks">${ticks}</div>
+      `;
+      return;
+    }
+
+    const timing = computeTimingForPair(inTok, outTok, truckTok, draft.deductLunch !== false, !!draft.nextDay);
+    const effectiveOutM = outM0 < inM ? outM0 + 1440 : draft.nextDay && outM0 < 720 ? outM0 + 1440 : outM0;
+    const minAxis = 360;
+    const maxAxis = 1440;
+    const clampAxis = (m) => Math.max(minAxis, Math.min(maxAxis, m));
+    const toPct = (m) => (((clampAxis(m) - minAxis) / (maxAxis - minAxis)) * 100).toFixed(2);
+
+    const freeEndM = Math.min(effectiveOutM, inM + timing.freeMins + timing.lunchMins);
+    const leftPct = parseFloat(toPct(inM));
+    const freeEndPct = parseFloat(toPct(freeEndM));
+    const outPct = parseFloat(toPct(effectiveOutM));
+    const freeW = Math.max(0, freeEndPct - leftPct);
+    const overW = Math.max(0, outPct - freeEndPct);
+    const badgeCls = timing.waitHours > 0 || timing.extraTrucks > 0 ? "warn" : "ok";
+    const statusParts = [`Đóng hàng ${timing.loadingTime || fmtHmShort(timing.rawMins)}`];
+    if (timing.lunchMins > 0) statusParts.push(`-${timing.lunchMins}' trưa`);
+    if (timing.extraTrucks > 0) statusParts.push(`+${timing.extraTrucks} Truck`);
+    if (timing.waitHours > 0) statusParts.push(`+${timing.waitHours}h chờ`);
+    else if (timing.extraTrucks === 0) statusParts.push(`Trong định mức ${timing.freeMins / 60}h`);
+    if (effectiveOutM > 1440) statusParts.push("+1 ngày");
+
+    box.innerHTML = `
+      <div class="lg-tl-head">
+        <span>Timeline đóng hàng (${esc(inTok)} → ${esc(outTok)})</span>
+        <span class="lg-tl-badge ${badgeCls}">${esc(statusParts.join(" · "))}</span>
+      </div>
+      <div class="lg-tl-track">
+        ${
+          draft.deductLunch !== false
+            ? `<div class="lg-tl-lunch" style="left:${(((720 - 360) / 1080) * 100).toFixed(2)}%;width:${((60 / 1080) * 100).toFixed(2)}%" title="Nghỉ trưa 12:00–13:00"></div>`
+            : ""
+        }
+        ${freeW > 0 ? `<div class="lg-tl-free" style="left:${leftPct}%;width:${freeW.toFixed(2)}%" title="Định mức miễn phí ${timing.freeMins / 60}h"></div>` : ""}
+        ${overW > 0 ? `<div class="lg-tl-over" style="left:${freeEndPct}%;width:${overW.toFixed(2)}%" title="Vượt định mức"></div>` : ""}
+      </div>
+      <div class="lg-tl-ticks">${ticks}</div>
+    `;
+  }
+
   function renderWorkspaceShell() {
     const root = $("#vSunjune");
     if (!root) return;
 
     root.innerHTML = `
-      <div class="sj-shell">
-        <!-- Thanh điều hướng phụ tối giản kiểu Nike: tách rành mạch Làm bảng kê · Bảng kê đã lưu · Bảng giá Tariff + Cài đặt kỳ -->
+      <div class="sj-shell lg-sj-shell">
+        <!-- Single-Row Floating Liquid Glass Topbar + Control Center Popover -->
         <div class="sj-subnav-wrap">
-          <div class="sj-subnav">
-            <nav class="sj-subnav-links" aria-label="Phân khu Bảng kê Sunjune">
-              <button type="button" class="sj-subnav-link on" data-sj-page="work">Làm bảng kê</button>
-              <button type="button" class="sj-subnav-link" data-sj-page="archive">
-                Bảng kê đã lưu <span id="sjNavArchCount" class="sj-nav-count">${sjArchives.length}</span>
-              </button>
-              <button type="button" class="sj-subnav-link" data-sj-page="tariff">Bảng giá Tariff</button>
-            </nav>
-            <div class="sj-subnav-utils">
-              <button type="button" class="sj-util-trigger" id="sjToggleQuickMenu" aria-expanded="false">
-                <span id="sjQuickMetaLabel">Cài đặt kỳ · SUNJUNE · VAT 8%</span>
-                <span class="sj-caret">▾</span>
-              </button>
-            </div>
-          </div>
+          <header class="lg-topbar-wrap sj-topbar-wrap">
+            <div class="lg-topbar">
+              <div class="lg-topbar-left">
+                <div class="lg-brand-pill glass-clear glass-specular" title="Ligentia WorkSpace · Bảng kê Sunjune">
+                  <div class="lg-brand-logo">
+                    <img src="logo-ligentia.png" alt="Ligentia">
+                  </div>
+                  <span class="lg-brand-name">Sunjune</span>
+                </div>
 
-          <!-- Mega-panel sổ ngang gọn gàng -->
-          <div id="sjQuickMenu" class="sj-mega-panel" hidden>
+                <!-- Floating Glass Date Pill (contains all Date/Calendar controls) -->
+                <div class="sj-date-bar lg-date-glass-pill glass-clear glass-specular">
+                  <button type="button" class="sj-step-btn lg-icon-btn" id="sjDatePrev" title="Lùi 1 ngày" aria-label="Lùi 1 ngày">‹</button>
+                  <input id="sjDate" class="sj-date-hero-inp" type="text" placeholder="12.NOV" aria-label="Ngày làm việc">
+                  <div class="sj-cal-wrap" id="sjDateCalWrap">
+                    <button type="button" class="sj-step-btn sj-cal-btn lg-icon-btn" id="sjDatePickerBtn" aria-label="Mở lịch chọn ngày" aria-expanded="false" title="Mở lịch chọn ngày">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                        <line x1="16" y1="2" x2="16" y2="6"></line>
+                        <line x1="8" y1="2" x2="8" y2="6"></line>
+                        <line x1="3" y1="10" x2="21" y2="10"></line>
+                      </svg>
+                    </button>
+                    <div id="sjDateCalPop" class="sj-cal-pop glass-sheet-strong" role="dialog" aria-label="Lịch chọn ngày" hidden></div>
+                  </div>
+                  <button type="button" class="sj-step-btn lg-icon-btn" id="sjDateNext" title="Tăng 1 ngày" aria-label="Tăng 1 ngày">›</button>
+                  <span class="lg-group-sep" aria-hidden="true"></span>
+                  <span id="sjDateBarStatus" class="sj-date-bar-status"></span>
+                </div>
+
+                <button type="button" class="lg-pill-btn glass-clear glass-specular sj-today-btn" id="sjDateToday">Hôm nay</button>
+              </div>
+
+              <div class="lg-topbar-right">
+                <div class="lg-pill-group glass-clear glass-specular">
+                  <button type="button" class="lg-icon-btn sj-top-icon-btn" id="sjSpotlightBtn" title="Tìm nhanh / Lệnh (⌘K)" aria-label="Mở Spotlight">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="11" cy="11" r="8"></circle>
+                      <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                    </svg>
+                  </button>
+                  <button type="button" class="lg-icon-btn sj-top-icon-btn" id="sjUndoBtn" disabled title="Hoàn tác thao tác vừa làm" aria-label="Hoàn tác">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="9 14 4 9 9 4"></polyline>
+                      <path d="M20 20v-7a4 4 0 0 0-4-4H4"></path>
+                    </svg>
+                  </button>
+                  <span class="lg-group-sep" aria-hidden="true"></span>
+                  <button type="button" class="lg-pill-inline-btn sj-btn-save-arch" id="sjSaveArchiveBtn" title="Lưu kỳ đang làm">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+                      <polyline points="17 21 17 13 7 13 7 21"></polyline>
+                      <polyline points="7 3 7 8 15 8"></polyline>
+                    </svg>
+                    <span>Lưu</span>
+                  </button>
+                  <button type="button" class="lg-pill-inline-btn" id="sjPrintBtn" title="In hoặc xuất PDF">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="6 9 6 2 18 2 18 9"></polyline>
+                      <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
+                      <rect x="6" y="14" width="12" height="8"></rect>
+                    </svg>
+                    <span>In / PDF</span>
+                  </button>
+                  <button type="button" class="lg-pill-inline-btn sj-util-trigger" id="sjToggleQuickMenu" aria-expanded="false" title="Cài đặt kỳ, VAT & sao lưu">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="3"></circle>
+                      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                    </svg>
+                    <span id="sjQuickMetaLabel">VAT 8%</span>
+                  </button>
+                </div>
+
+                <div class="lg-goo-wrap">
+                  <button type="button" class="btn btn-primary lg-btn lg-btn-primary lg-goo-cta" id="sjExcelBtn">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                      <polyline points="7 10 12 15 17 10"></polyline>
+                      <line x1="12" y1="15" x2="12" y2="3"></line>
+                    </svg>
+                    <span>Xuất Excel</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </header>
+
+          <!-- Control Center Mega-Panel Popover -->
+          <div id="sjQuickMenu" class="sj-mega-panel glass-sheet-strong" hidden>
             <div class="sj-mega-grid">
               <div class="sj-mega-col">
                 <div class="sj-mega-title">Thông tin bảng kê</div>
@@ -2415,8 +2607,8 @@
               <div class="sj-mega-col">
                 <div class="sj-mega-title">VAT & Tariff</div>
                 <div class="sj-mega-vat-row">
-                  <label class="check-inline">
-                    <input id="sjVatOn" type="checkbox" ${sjState.vatOn ? "checked" : ""}>
+                  <label class="lg-switch-row">
+                    <input id="sjVatOn" class="lg-switch" type="checkbox" ${sjState.vatOn ? "checked" : ""}>
                     <span>Tính thuế VAT</span>
                   </label>
                   <div class="sj-mega-rate">
@@ -2443,17 +2635,28 @@
             </div>
           </div>
 
+          <!-- Elastic Liquid Glass Sub-nav (3 real tabs) -->
+          <div class="sj-subnav-bar">
+            <nav id="sjSubnav" class="sj-subnav lg-segmented sm glass-clear" aria-label="Phân khu Bảng kê Sunjune">
+              <span class="lg-lens" id="sjSubnavLens" aria-hidden="true"></span>
+              <button type="button" class="sj-subnav-link lg-seg-btn on is-active" data-sj-page="work">Làm bảng kê</button>
+              <button type="button" class="sj-subnav-link lg-seg-btn" data-sj-page="archive">
+                Đã lưu <span id="sjNavArchCount" class="sj-nav-count">${sjArchives.length}</span>
+              </button>
+              <button type="button" class="sj-subnav-link lg-seg-btn" data-sj-page="tariff">Tariff</button>
+            </nav>
+          </div>
+
           <input id="sjJsonImportFile" type="file" accept=".json,application/json" hidden>
           <input id="sjXlsxImportFile" type="file" accept=".xlsx,.xls" hidden>
         </div>
 
         <!-- ==================== TRANG CON 1: LÀM BẢNG KÊ ==================== -->
         <div id="sjPageWork" class="sj-subpage">
-          <!-- Dải chỉ số tổng kết 1 dòng tinh giản -->
-          <div id="sjKpis" class="sj-summary-strip"></div>
+          <div id="sjKpis" class="sj-summary-strip glass-regular"></div>
 
-          <!-- KHU VỰC 01: NHẬP CHUYẾN (Có thể thu gọn để nhường tối đa không gian cho bảng dữ liệu) -->
-          <section class="sj-card sj-composer">
+          <!-- KHU VỰC 01: 2-COLUMN TAHOE COMPOSER -->
+          <section class="sj-card sj-composer glass-regular">
             <div class="sj-card-head">
               <div class="sj-section-id">
                 <span class="sj-step-num">01</span>
@@ -2462,200 +2665,196 @@
                 <span id="sjDetectHint" class="sj-detect-hint"></span>
               </div>
               <div class="sj-head-right">
-                <div class="sj-mode-switch" role="tablist" aria-label="Chế độ nhập liệu">
-                  <button type="button" class="sj-mode-btn on" data-sj-mode="form">Nhập lẻ</button>
-                  <button type="button" class="sj-mode-btn" data-sj-mode="batch">Dán Excel</button>
+                <div id="sjModeSwitch" class="sj-mode-switch lg-segmented sm glass-clear" role="tablist" aria-label="Chế độ nhập liệu">
+                  <span class="lg-lens" id="sjModeLens" aria-hidden="true"></span>
+                  <button type="button" class="sj-mode-btn lg-seg-btn on is-active" data-sj-mode="form">Nhập lẻ</button>
+                  <button type="button" class="sj-mode-btn lg-seg-btn" data-sj-mode="batch">Dán Excel</button>
                 </div>
-                <button type="button" class="sj-info-dot" title="Mẹo: Nhập nhiều xe cách nhau dấu cách (VD: 5T 1.25T 40HC) hoặc dán nhiều dòng ở chế độ Dán Excel.">?</button>
+                <button type="button" class="sj-info-dot" title="Mẹo: Nhập nhiều xe cách nhau dấu cách (VD: 5T 1.25T 40HC), bấm ⌘↵ để thêm nhanh hoặc ⌘K tìm kiếm.">?</button>
                 <button type="button" class="sj-quiet-btn" id="sjResetForm">Làm mới</button>
                 <button type="button" class="sj-quiet-btn" id="sjToggleComposer" aria-expanded="true">Thu gọn ▴</button>
               </div>
             </div>
 
             <div id="sjComposerBody">
-              <!-- Thanh chọn Ngày gọn -->
-              <div class="sj-date-bar">
-                <div class="sj-date-bar-main">
-                  <span class="sj-date-bar-lbl">Ngày</span>
-                  <div class="sj-date-stepper">
-                    <button type="button" class="sj-step-btn" id="sjDatePrev" title="Lùi 1 ngày">◀</button>
-                    <input id="sjDate" class="sj-date-hero-inp" type="text" placeholder="12.NOV" aria-label="Ngày làm việc">
-                    <div class="sj-cal-wrap" id="sjDateCalWrap">
-                      <button type="button" class="sj-step-btn sj-cal-btn" id="sjDatePickerBtn" aria-label="Mở lịch chọn ngày" aria-expanded="false" title="Mở lịch chọn ngày">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                          <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
-                          <line x1="16" y1="2" x2="16" y2="6"></line>
-                          <line x1="8" y1="2" x2="8" y2="6"></line>
-                          <line x1="3" y1="10" x2="21" y2="10"></line>
-                        </svg>
-                      </button>
-                      <div id="sjDateCalPop" class="sj-cal-pop" role="dialog" aria-label="Lịch chọn ngày" hidden></div>
+              <div id="sjDateChips" class="sj-date-chips"></div>
+
+              <!-- Chế độ A: 2-Column Split Composer -->
+              <div id="sjFormWrap" class="sj-composer-body lg-composer-split">
+                <!-- Left Column: Thông tin chuyến & Timeline 24h -->
+                <div class="lg-composer-col lg-composer-left glass-clear">
+                  <div class="lg-col-title">Thông tin vận hành</div>
+                  <div class="sj-form-grid-v2">
+                    <label class="sj-field">
+                      <span>Booking Ref</span>
+                      <textarea id="sjBookingRefs" rows="1" class="sj-multi" placeholder="SE1809260288"></textarea>
+                    </label>
+                    <label class="sj-field">
+                      <span>Shipment</span>
+                      <textarea id="sjShipments" rows="1" class="sj-multi" placeholder="S02315494"></textarea>
+                    </label>
+                    <label class="sj-field">
+                      <span>Booking</span>
+                      <textarea id="sjBookings" rows="1" class="sj-multi" placeholder="WAL076N05527HN0"></textarea>
+                    </label>
+                    <label class="sj-field">
+                      <span>Cont No.</span>
+                      <textarea id="sjConts" rows="1" class="sj-multi" placeholder="FSCU5960847"></textarea>
+                    </label>
+
+                    <div class="sj-field">
+                      <span>Loại xe</span>
+                      <div class="sj-truck-combo">
+                        <input id="sjTruckCode" type="text" class="sj-multi-inline" placeholder="8T · 40HC" aria-label="Loại xe">
+                        <select id="sjTruckQuick" class="sj-truck-quick" aria-label="Chọn nhanh loại xe" title="Chọn nhanh loại xe / Cont">
+                          <option value="">Chọn</option>
+                          ${buildVehicleOptionsHtml("")}
+                        </select>
+                      </div>
                     </div>
-                    <button type="button" class="sj-step-btn" id="sjDateNext" title="Tăng 1 ngày">▶</button>
-                    <button type="button" class="sj-step-btn sj-today-btn" id="sjDateToday">Hôm nay</button>
+                    <label class="sj-field">
+                      <span>Volume</span>
+                      <textarea id="sjVolumes" rows="1" class="sj-multi" placeholder="5.571 hoặc 40HC"></textarea>
+                    </label>
+                    <label class="sj-field">
+                      <span>Giờ vào</span>
+                      <input id="sjInTimes" type="text" placeholder="08:19">
+                    </label>
+                    <label class="sj-field">
+                      <span>Giờ ra</span>
+                      <input id="sjOutTimes" type="text" placeholder="16:40">
+                    </label>
                   </div>
-                  <span id="sjDateBarStatus" class="sj-date-bar-status"></span>
-                </div>
-                <div id="sjDateChips" class="sj-date-chips"></div>
-              </div>
 
-              <!-- Chế độ A: Form chi tiết -->
-              <div id="sjFormWrap" class="sj-composer-body">
-                <div class="sj-form-grid-v2">
-                  <label class="sj-field">
-                    <span>Booking Ref</span>
-                    <textarea id="sjBookingRefs" rows="1" class="sj-multi" placeholder="SE1809260288"></textarea>
-                  </label>
-                  <label class="sj-field">
-                    <span>Shipment</span>
-                    <textarea id="sjShipments" rows="1" class="sj-multi" placeholder="S02315494"></textarea>
-                  </label>
-                  <label class="sj-field">
-                    <span>Booking</span>
-                    <textarea id="sjBookings" rows="1" class="sj-multi" placeholder="WAL076N05527HN0"></textarea>
-                  </label>
-                  <label class="sj-field">
-                    <span>Cont No.</span>
-                    <textarea id="sjConts" rows="1" class="sj-multi" placeholder="FSCU5960847"></textarea>
-                  </label>
+                  <!-- Live 24h Visual Timeline -->
+                  <div id="sjTimelineBox" class="lg-timeline-box"></div>
 
-                  <div class="sj-field">
-                    <span>Loại xe</span>
-                    <div class="sj-truck-combo">
-                      <input id="sjTruckCode" type="text" class="sj-multi-inline" placeholder="8T · 40HC" aria-label="Loại xe">
-                      <select id="sjTruckQuick" class="sj-truck-quick" aria-label="Chọn nhanh loại xe" title="Chọn nhanh loại xe / Cont">
-                        <option value="">Chọn</option>
-                        ${buildVehicleOptionsHtml("")}
-                      </select>
-                    </div>
-                  </div>
-                  <label class="sj-field">
-                    <span>Volume</span>
-                    <textarea id="sjVolumes" rows="1" class="sj-multi" placeholder="5.571 hoặc 40HC"></textarea>
-                  </label>
-                  <label class="sj-field">
-                    <span>Giờ vào</span>
-                    <input id="sjInTimes" type="text" placeholder="08:19">
-                  </label>
-                  <label class="sj-field">
-                    <span>Giờ ra</span>
-                    <input id="sjOutTimes" type="text" placeholder="16:40">
-                  </label>
-
-                  <div class="sj-check-row sj-span-4">
-                    <label class="check-inline" title="Bật nếu xe ra khỏi nhà máy sau 00:00 ngày hôm sau">
-                      <input id="sjNextDay" type="checkbox">
+                  <div class="sj-check-row lg-switch-strip">
+                    <label class="lg-switch-row" title="Bật nếu xe ra khỏi nhà máy sau 00:00 ngày hôm sau">
+                      <input id="sjNextDay" class="lg-switch" type="checkbox">
                       <span>Qua ngày</span>
                     </label>
-                    <label class="check-inline" title="Trừ 1 tiếng nghỉ trưa 12:00–13:00 khi tính giờ chờ">
-                      <input id="sjDeductLunch" type="checkbox" checked>
+                    <label class="lg-switch-row" title="Trừ 1 tiếng nghỉ trưa 12:00–13:00 khi tính giờ chờ">
+                      <input id="sjDeductLunch" class="lg-switch" type="checkbox" checked>
                       <span>Trừ trưa</span>
                     </label>
                   </div>
-                </div>
-              </div>
 
-              <!-- Chi phí phát sinh (grid 4 cột cân đối: Hàng 1 = 4 ô · Hàng 2 = 5 ô? Dùng bố cục 4 cột: Tenda, Phát sinh chuyến, Huỷ xe, Giờ chờ | Overnight, Cao tốc, Gửi vỏ (2 cột) | Hoặc tách Phí khác rõ ràng) -->
-              <div id="sjFeesCard" class="sj-fees-section">
-                <div class="sj-subhead">
-                  <div class="sj-subhead-left">
-                    <span class="sj-subhead-title">Chi phí</span>
-                    <span id="sjCalcExplain" class="sj-calc-summary"></span>
+                  <div class="lg-note-row">
+                    <label class="sj-field sj-note-field">
+                      <span>Ghi chú (NOTE)</span>
+                      <input id="sjNote" type="text" placeholder="Tenda + 163K Cao Tốc">
+                    </label>
+                    <button type="button" class="link-btn sj-recalc-btn" id="sjRecalcAuto">Tính lại</button>
                   </div>
-                  <button type="button" class="link-btn" id="sjRecalcAuto">Tính lại</button>
                 </div>
 
-                <div class="sj-fees-grid">
-                  <div class="sj-fee-item">
-                    <div class="sj-field">
-                      <span>Tenda</span>
-                      <label class="sj-tenda-toggle">
-                        <input id="sjTendaOn" type="checkbox" checked>
-                        <span>Áp dụng</span>
+                <!-- Right Column: Chi phí phát sinh & Steppers -->
+                <div id="sjFeesCard" class="lg-composer-col lg-composer-right glass-clear">
+                  <div class="sj-subhead">
+                    <div class="sj-subhead-left">
+                      <span class="lg-col-title">Chi phí phát sinh</span>
+                      <span id="sjCalcExplain" class="sj-calc-summary"></span>
+                    </div>
+                  </div>
+
+                  <div class="sj-fees-grid">
+                    <div class="sj-fee-item sj-fee-tenda">
+                      <div class="sj-fee-top">
+                        <span class="sj-fee-lbl">Tenda</span>
+                        <small id="sjTendaAmt" class="sj-fee-amt">1,000,000 đ</small>
+                      </div>
+                      <label class="lg-switch-row">
+                        <input id="sjTendaOn" class="lg-switch" type="checkbox" checked>
+                        <span>Áp dụng Tenda</span>
                       </label>
                     </div>
-                    <small id="sjTendaAmt" class="sj-fee-amt">1,000,000 đ</small>
-                  </div>
 
-                  <div class="sj-fee-item" title="Cứ 4h chờ phát sinh quy đổi 1 Truck">
-                    <label class="sj-field">
-                      <span>Phát sinh chuyến</span>
-                      <input id="sjExtraTrucks" type="number" min="0" max="10" step="1" value="0">
-                    </label>
-                    <small id="sjExtraTruckAmt" class="sj-fee-amt">0 đ</small>
-                  </div>
+                    <div class="sj-fee-item" title="Cứ 4h chờ phát sinh quy đổi 1 Truck">
+                      <div class="sj-fee-top">
+                        <span class="sj-fee-lbl">Phát sinh chuyến</span>
+                        <small id="sjExtraTruckAmt" class="sj-fee-amt">0 đ</small>
+                      </div>
+                      <div class="lg-stepper">
+                        <button type="button" class="lg-step-btn" data-step-target="sjExtraTrucks" data-step="-1" aria-label="Giảm phát sinh chuyến">−</button>
+                        <input id="sjExtraTrucks" type="number" min="0" max="10" step="1" value="0" aria-label="Phát sinh chuyến">
+                        <button type="button" class="lg-step-btn" data-step-target="sjExtraTrucks" data-step="1" aria-label="Tăng phát sinh chuyến">+</button>
+                      </div>
+                    </div>
 
-                  <div class="sj-fee-item" title="Chọn 1–5 Truck khi huỷ xe">
-                    <label class="sj-field">
-                      <span>Huỷ xe</span>
-                      <select id="sjCancelCount">
-                        <option value="0">Không</option>
-                        <option value="1">1 Truck</option>
-                        <option value="2">2 Truck</option>
-                        <option value="3">3 Truck</option>
-                        <option value="4">4 Truck</option>
-                        <option value="5">5 Truck</option>
-                      </select>
-                    </label>
-                    <small id="sjCancelAmt" class="sj-fee-amt">0 đ</small>
-                  </div>
+                    <div class="sj-fee-item" title="Chọn 0–5 Truck khi huỷ xe">
+                      <div class="sj-fee-top">
+                        <span class="sj-fee-lbl">Huỷ xe (Truck)</span>
+                        <small id="sjCancelAmt" class="sj-fee-amt">0 đ</small>
+                      </div>
+                      <div class="lg-stepper">
+                        <button type="button" class="lg-step-btn" data-step-target="sjCancelCount" data-step="-1" aria-label="Giảm huỷ xe">−</button>
+                        <input id="sjCancelCount" type="number" min="0" max="5" step="1" value="0" aria-label="Huỷ xe">
+                        <button type="button" class="lg-step-btn" data-step-target="sjCancelCount" data-step="1" aria-label="Tăng huỷ xe">+</button>
+                      </div>
+                    </div>
 
-                  <div class="sj-fee-item" title="Tự tính từ Giờ vào / Giờ ra theo mốc làm tròn 55 phút">
-                    <label class="sj-field">
-                      <span>Giờ chờ</span>
-                      <input id="sjWaitHours" type="number" min="0" step="0.5" value="0">
-                    </label>
-                    <small id="sjWaitAmt" class="sj-fee-amt">0 đ</small>
-                  </div>
+                    <div class="sj-fee-item" title="Tự tính từ Giờ vào / Giờ ra theo mốc làm tròn 55 phút">
+                      <div class="sj-fee-top">
+                        <span class="sj-fee-lbl">Giờ chờ</span>
+                        <small id="sjWaitAmt" class="sj-fee-amt">0 đ</small>
+                      </div>
+                      <div class="lg-stepper">
+                        <button type="button" class="lg-step-btn" data-step-target="sjWaitHours" data-step="-0.5" aria-label="Giảm giờ chờ">−</button>
+                        <input id="sjWaitHours" type="number" min="0" step="0.5" value="0" aria-label="Giờ chờ">
+                        <button type="button" class="lg-step-btn" data-step-target="sjWaitHours" data-step="0.5" aria-label="Tăng giờ chờ">+</button>
+                      </div>
+                    </div>
 
-                  <div class="sj-fee-item" title="Lưu ca qua đêm (× 0.8 đơn giá chuyến)">
-                    <label class="sj-field">
-                      <span>Overnight</span>
-                      <input id="sjOvernightCount" type="number" min="0" max="10" step="1" value="0">
-                    </label>
-                    <small id="sjOvernightAmt" class="sj-fee-amt">0 đ</small>
-                  </div>
+                    <div class="sj-fee-item" title="Lưu ca qua đêm (× 0.8 đơn giá chuyến)">
+                      <div class="sj-fee-top">
+                        <span class="sj-fee-lbl">Overnight</span>
+                        <small id="sjOvernightAmt" class="sj-fee-amt">0 đ</small>
+                      </div>
+                      <div class="lg-stepper">
+                        <button type="button" class="lg-step-btn" data-step-target="sjOvernightCount" data-step="-1" aria-label="Giảm overnight">−</button>
+                        <input id="sjOvernightCount" type="number" min="0" max="10" step="1" value="0" aria-label="Overnight">
+                        <button type="button" class="lg-step-btn" data-step-target="sjOvernightCount" data-step="1" aria-label="Tăng overnight">+</button>
+                      </div>
+                    </div>
 
-                  <div class="sj-fee-item sj-shell-range" title="1,800,000 đ/ngày · đếm đủ cả ngày đầu và ngày cuối">
-                    <div class="sj-field">
-                      <span>Gửi vỏ</span>
+                    <div class="sj-fee-item" title="Nhập số tiền hoặc viết tắt, VD: 163k → 163K Cao Tốc">
+                      <div class="sj-fee-top">
+                        <span class="sj-fee-lbl">Cao tốc</span>
+                        <small id="sjTollAmt" class="sj-fee-amt">0 đ</small>
+                      </div>
+                      <input id="sjTollFee" type="text" inputmode="text" placeholder="VD: 163k" aria-label="Cao tốc">
+                    </div>
+
+                    <div class="sj-fee-item sj-shell-range" title="1,800,000 đ/ngày · đếm đủ cả ngày đầu và ngày cuối">
+                      <div class="sj-fee-top">
+                        <span class="sj-fee-lbl">Gửi vỏ</span>
+                        <small id="sjShellAmt" class="sj-fee-amt">0 ngày · 0 đ</small>
+                      </div>
                       <div class="sj-date-pair">
                         <input id="sjShellFrom" type="date" aria-label="Gửi vỏ từ ngày">
                         <span>→</span>
                         <input id="sjShellTo" type="date" aria-label="Gửi vỏ đến ngày">
                       </div>
                     </div>
-                    <small id="sjShellAmt" class="sj-fee-amt">0 ngày · 0 đ</small>
+
+                    <div class="sj-fee-item sj-other-fee-item" title="Nhập tên phí + số tiền, VD: Phí lấy hàng ngày lễ 500K. Cột Phí khác chỉ hiện khi đủ cả tên và tiền.">
+                      <div class="sj-fee-top">
+                        <span class="sj-fee-lbl">Phí khác (Cột 19)</span>
+                        <small id="sjOtherFeeAmt" class="sj-fee-amt">0 đ</small>
+                      </div>
+                      <input id="sjOtherFee" type="text" placeholder="VD: Phí lấy hàng ngày lễ 500K" aria-label="Phí khác">
+                    </div>
                   </div>
 
-                  <div class="sj-fee-item" title="Nhập số tiền hoặc viết tắt, VD: 163k → 163K Cao Tốc">
-                    <label class="sj-field">
-                      <span>Cao tốc</span>
-                      <input id="sjTollFee" type="text" inputmode="text" placeholder="VD: 163k">
-                    </label>
-                    <small id="sjTollAmt" class="sj-fee-amt">0 đ</small>
-                  </div>
-
-                  <div class="sj-fee-item sj-other-fee-item" title="Nhập tên phí + số tiền, VD: Phí lấy hàng ngày lễ 500K. Cột Phí khác chỉ hiện khi đủ cả tên và tiền.">
-                    <label class="sj-field">
-                      <span>Phí khác</span>
-                      <input id="sjOtherFee" type="text" placeholder="VD: Phí lấy hàng ngày lễ 500K">
-                    </label>
-                    <small id="sjOtherFeeAmt" class="sj-fee-amt">0 đ</small>
-                  </div>
-                </div>
-
-                <div class="sj-composer-foot">
-                  <label class="sj-field sj-note-field">
-                    <span>NOTE</span>
-                    <input id="sjNote" type="text" placeholder="Tenda + 163K Cao Tốc">
-                  </label>
-                  <div class="sj-draft-total">
-                    <small>Tổng chuyến</small>
-                    <strong id="sjDraftTotal">0 đ</strong>
-                  </div>
-                  <div class="sj-submit-wrap">
-                    <button type="button" class="btn btn-primary sj-cta-main" id="sjSaveTripBtn">+ Thêm chuyến</button>
+                  <div class="sj-composer-foot">
+                    <div class="sj-draft-total">
+                      <small>Tổng tạm tính</small>
+                      <strong id="sjDraftTotal">0 đ</strong>
+                    </div>
+                    <div class="sj-submit-wrap">
+                      <button type="button" class="btn btn-primary sj-cta-main lg-btn-magenta" id="sjSaveTripBtn">+ Thêm chuyến <kbd class="sj-kbd-hint">⌘↵</kbd></button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -2668,16 +2867,16 @@
                     <textarea id="sjBatchInput" rows="4" class="sj-multi" placeholder="Copy các dòng từ Excel (Ref | Shipment | Booking | Cont | Truck | Vol | In | Out) rồi dán vào đây..."></textarea>
                   </label>
                   <div class="sj-batch-opts">
-                    <label class="check-inline">
-                      <input id="sjBatchDefaultTenda" type="checkbox" checked>
+                    <label class="lg-switch-row">
+                      <input id="sjBatchDefaultTenda" class="lg-switch" type="checkbox" checked>
                       <span>Mặc định Tenda</span>
                     </label>
-                    <label class="check-inline">
-                      <input id="sjBatchAutoCombine" type="checkbox" checked>
+                    <label class="lg-switch-row">
+                      <input id="sjBatchAutoCombine" class="lg-switch" type="checkbox" checked>
                       <span>Tự gộp Combine</span>
                     </label>
-                    <label class="check-inline">
-                      <input id="sjBatchDeductLunch" type="checkbox" checked>
+                    <label class="lg-switch-row">
+                      <input id="sjBatchDeductLunch" class="lg-switch" type="checkbox" checked>
                       <span>Trừ trưa 12h–13h</span>
                     </label>
                     <div class="sj-batch-mini-acts">
@@ -2692,7 +2891,7 @@
           </section>
 
           <!-- KHU VỰC 02: BẢNG KÊ CHI TIẾT -->
-          <section class="sj-card sj-statement-card">
+          <section class="sj-card sj-statement-card glass-regular">
             <div class="sj-statement-top">
               <div class="sj-section-id">
                 <span class="sj-step-num">02</span>
@@ -2700,14 +2899,13 @@
                 <span id="sjExportFilePreview" class="sj-file-badge" title="Tên file tự động khi Xuất Excel"></span>
               </div>
               <div class="sj-statement-bar">
+                <div id="sjViewSwitch" class="sj-view-switch lg-segmented sm glass-clear" role="tablist" aria-label="Kiểu xem bảng kê">
+                  <span class="lg-lens" id="sjViewLens" aria-hidden="true"></span>
+                  <button type="button" class="sj-view-btn lg-seg-btn on is-active" data-stmt-view="modern">Xem gọn</button>
+                  <button type="button" class="sj-view-btn lg-seg-btn" data-stmt-view="excel">Chuẩn Excel 18 cột</button>
+                </div>
                 <div class="sj-search-box">
                   <input id="sjSearch" type="search" placeholder="Tìm Booking, Cont, Ngày, NOTE..." value="${esc(searchQuery)}">
-                </div>
-                <div class="sj-export-btns">
-                  <button type="button" class="btn btn-sm btn-ghost" id="sjUndoBtn" disabled title="Hoàn tác thao tác vừa làm">Hoàn tác</button>
-                  <button type="button" class="btn btn-sm sj-btn-save-arch" id="sjSaveArchiveBtn" title="Lưu kỳ đang làm">Lưu</button>
-                  <button type="button" class="btn btn-sm" id="sjPrintBtn">In / PDF</button>
-                  <button type="button" class="btn btn-primary" id="sjExcelBtn">Xuất Excel</button>
                 </div>
               </div>
             </div>
@@ -2721,12 +2919,28 @@
 
         <!-- ==================== TRANG CON 2: BẢNG KÊ ĐÃ LƯU ==================== -->
         <div id="sjPageArchive" class="sj-subpage" hidden>
-          <div id="sjArchiveDrawer" class="sj-page-card"></div>
+          <div id="sjArchiveDrawer" class="sj-page-card glass-regular"></div>
         </div>
 
         <!-- ==================== TRANG CON 3: BẢNG GIÁ TARIFF ==================== -->
         <div id="sjPageTariff" class="sj-subpage" hidden>
-          <div id="sjTariffDrawer" class="sj-page-card"></div>
+          <div id="sjTariffDrawer" class="sj-page-card glass-regular"></div>
+        </div>
+
+        <!-- Spotlight Modal (⌘K) -->
+        <div id="sjSpotlightModal" class="lg-spotlight-backdrop" hidden>
+          <div class="lg-spotlight glass-sheet-strong" role="dialog" aria-modal="true" aria-label="Spotlight Tìm kiếm và Thao tác nhanh">
+            <div class="lg-spotlight-input-wrap glass-clear">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"/>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>
+              <input id="sjSpotlightInput" type="search" placeholder="Tìm Booking, Cont, Shipment hoặc gõ lệnh nhanh..." autocomplete="off" aria-label="Tìm kiếm Spotlight">
+              <kbd class="lg-kbd">ESC</kbd>
+            </div>
+            <div class="lg-spotlight-actions-bar" id="sjSpotlightActionsBar"></div>
+            <div class="lg-spotlight-results" id="sjSpotlightResults" role="listbox" aria-label="Kết quả Spotlight"></div>
+          </div>
         </div>
       </div>
     `;
@@ -2744,8 +2958,7 @@
     const fac = getTariff(sjState.defaultFactory);
     const metaLbl = $("#sjQuickMetaLabel");
     if (metaLbl) {
-      const vatTxt = sjState.vatOn ? `VAT ${round3(sjState.vatRate)}%` : "Không VAT";
-      metaLbl.textContent = `Cài đặt kỳ · ${getFactoryShortTag(sjState.defaultFactory)} · ${vatTxt}`;
+      metaLbl.textContent = sjState.vatOn ? `VAT ${round3(sjState.vatRate)}%` : "Không VAT";
     }
     const facName = $("#sjMegaFactoryName");
     if (facName) facName.textContent = fac.local || fac.desc;
@@ -2766,12 +2979,29 @@
     if (pArch) pArch.hidden = activeSubPage !== "archive";
     if (pTariff) pTariff.hidden = activeSubPage !== "tariff";
 
-    document.querySelectorAll(".sj-subnav-link").forEach((btn) => {
-      btn.classList.toggle("on", btn.dataset.sjPage === activeSubPage);
-    });
+    if (typeof document.querySelectorAll === "function") {
+      document.querySelectorAll(".sj-subnav-link").forEach((btn) => {
+        const isActive = btn.dataset.sjPage === activeSubPage;
+        btn.classList.toggle("on", isActive);
+        btn.classList.toggle("is-active", isActive);
+      });
+    }
 
     if (activeSubPage === "archive") renderArchiveDrawer();
     if (activeSubPage === "tariff") renderTariffDrawer();
+    refreshAllLenses();
+  }
+
+  function updateStmtViewUi() {
+    if (typeof document.querySelectorAll === "function") {
+      document.querySelectorAll(".sj-view-btn").forEach((btn) => {
+        const isActive = btn.dataset.stmtView === stmtViewMode;
+        btn.classList.toggle("on", isActive);
+        btn.classList.toggle("is-active", isActive);
+      });
+    }
+    refreshAllLenses();
+    renderSunjune();
   }
 
   function fmtSavedTime(iso) {
@@ -2936,10 +3166,15 @@
     if (formWrap) formWrap.hidden = entryMode !== "form";
     if (feesCard) feesCard.hidden = entryMode !== "form";
     if (batchWrap) batchWrap.hidden = entryMode !== "batch";
-    document.querySelectorAll(".sj-mode-btn").forEach((b) => {
-      b.classList.toggle("on", b.dataset.sjMode === entryMode);
-    });
+    if (typeof document.querySelectorAll === "function") {
+      document.querySelectorAll(".sj-mode-btn").forEach((b) => {
+        const isActive = b.dataset.sjMode === entryMode;
+        b.classList.toggle("on", isActive);
+        b.classList.toggle("is-active", isActive);
+      });
+    }
     if (entryMode === "batch") renderBatchPreview();
+    refreshAllLenses();
   }
 
   function updateComposerCollapseUi() {
@@ -3083,9 +3318,9 @@
     const saveBtn = $("#sjSaveTripBtn");
     if (saveBtn) {
       const dateSuffix = curLabel ? ` ${curLabel}` : "";
-      saveBtn.textContent = editingTripId
-        ? `Lưu thay đổi${dateSuffix ? ` (${curLabel})` : ""}`
-        : `+ Thêm${dateSuffix}`;
+      saveBtn.innerHTML = editingTripId
+        ? `Lưu thay đổi${dateSuffix ? ` (${esc(curLabel)})` : ""} <kbd class="sj-kbd-hint">⌘↵</kbd>`
+        : `+ Thêm vào${dateSuffix ? ` ${esc(curLabel)}` : ""} <kbd class="sj-kbd-hint">⌘↵</kbd>`;
     }
   }
 
@@ -3332,6 +3567,7 @@
       }
     }
     if ($("#sjDraftTotal")) $("#sjDraftTotal").textContent = `${fmt(tripTotal)} đ`;
+    renderTimelineBar();
   }
 
   function filteredTrips() {
@@ -3478,6 +3714,259 @@
     `;
   }
 
+  function buildModernStatementHtml(tripsList, audit) {
+    if (!tripsList.length) {
+      return `
+        <div class="lg-empty-state">
+          <div class="lg-empty-icon">📋</div>
+          <h3>Chưa có chuyến phát sinh nào</h3>
+          <p>Nhập chuyến ở biểu mẫu phía trên rồi bấm <b>Thêm</b> (hoặc <code>⌘↵</code>), hoặc chuyển sang tab <b>Dán Excel</b> để dán nhiều dòng cùng lúc.</p>
+          <div class="lg-empty-acts">
+            <button type="button" class="btn btn-sm" data-sj-empty-batch="1">Chuyển sang Dán Excel</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-sj-empty-sample="1">Tải dữ liệu mẫu</button>
+          </div>
+        </div>
+      `;
+    }
+
+    const sum = calcStatementSummary(tripsList);
+    const groups = groupTripsByDate(sum.detailed);
+    const flaggedSet = audit?.flaggedTripIds || new Set();
+    const issueMap = new Map();
+    (audit?.issues || []).forEach((it) => {
+      if (it.tripId && !issueMap.has(it.tripId)) issueMap.set(it.tripId, it);
+    });
+
+    const groupsHtml = groups
+      .map((g) => {
+        let dayTotal = 0;
+        const wd = getWeekdayVi(g.dateLabel);
+        const rowsHtml = g.items
+          .map(({ trip: t, detail: calc }) => {
+            dayTotal += calc.tripTotal;
+            const exp = calc.expanded;
+            const first = exp.rows[0] || {};
+            const isFlagged = flaggedSet.has(t.id);
+            const isHl = highlightTripId === t.id;
+            const issue = issueMap.get(t.id);
+
+            const bookingsSummary = exp.rows
+              .map((r) => r.booking || r.ref || r.shipment || "—")
+              .filter((v, i, arr) => arr.indexOf(v) === i)
+              .join(" · ");
+            const refsMeta = [
+              exp.rows.map((r) => r.ref).filter(Boolean).join(" "),
+              exp.rows.map((r) => r.contNo).filter(Boolean).join(" "),
+              exp.rows.map((r) => r.shipment).filter(Boolean).join(" "),
+            ]
+              .filter(Boolean)
+              .join(" · ");
+
+            const trucksSummary = exp.rows
+              .map((r) => r.veh?.code || "8T")
+              .filter((v, i, arr) => arr.indexOf(v) === i)
+              .join(" / ");
+            const volSummary = exp.rows.map((r) => r.volume).filter(Boolean).join(" / ");
+
+            const inOutMain =
+              first.inTime || first.outTime ? `${first.inTime || "--:--"} → ${first.outTime || "--:--"}` : "—";
+            const durText = calc.lineCalcs[0]?.timing?.loadingTime || "";
+
+            const chips = [];
+            const sumTenda = calc.lineCalcs.reduce((s, lc) => s + (lc.tendaFee || 0), 0);
+            if (sumTenda > 0) chips.push(`<span class="sj-chip tenda">Tenda ${fmtShortVnd(sumTenda)}</span>`);
+            const sumExtra = calc.lineCalcs.reduce((s, lc) => s + (lc.extraTrucks || 0), 0);
+            if (sumExtra > 0) chips.push(`<span class="sj-chip extra">+${sumExtra} Truck</span>`);
+            const sumCancel = calc.lineCalcs.reduce((s, lc) => s + (lc.cancelCount || 0), 0);
+            if (sumCancel > 0) chips.push(`<span class="sj-chip cancel">Huỷ ${sumCancel}T</span>`);
+            const sumWait = calc.lineCalcs.reduce((s, lc) => s + (lc.waitHours || 0), 0);
+            if (sumWait > 0) chips.push(`<span class="sj-chip wait">${sumWait}h chờ</span>`);
+            const sumOver = calc.lineCalcs.reduce((s, lc) => s + (lc.overnightCount || 0), 0);
+            if (sumOver > 0) chips.push(`<span class="sj-chip over">${sumOver} ON</span>`);
+            if (t.shellDays > 0) chips.push(`<span class="sj-chip shell">Gửi vỏ ${t.shellDays}n</span>`);
+            if (t.tollFee > 0) chips.push(`<span class="sj-chip toll">Cao tốc ${fmtShortVnd(t.tollFee)}</span>`);
+            if (t.otherFee > 0 && t.otherFeeLabel) {
+              chips.push(`<span class="sj-chip other">${esc(t.otherFeeLabel)} ${fmtShortVnd(t.otherFee)}</span>`);
+            }
+            const noteLine = calc.lineCalcs.map((lc) => lc.note).filter(Boolean).join(" | ");
+
+            const actionCell =
+              inlineDateEditTripId === t.id
+                ? `<div class="sj-inline-date-box">
+                    <input type="text" class="sj-inline-date-inp" data-sj-date-inp="${esc(t.id)}" value="${esc(normalizeDateLabel(t.date) || t.date || "")}" placeholder="13.NOV">
+                    <button type="button" class="sj-op-btn ok" data-sj-date-save="${esc(t.id)}">Lưu</button>
+                    <button type="button" class="sj-op-btn" data-sj-date-cancel="1">Huỷ</button>
+                  </div>`
+                : `<div class="sj-ops-row">
+                    <button type="button" class="sj-op-btn ok" data-sj-edit="${esc(t.id)}">Sửa</button>
+                    <button type="button" class="sj-op-btn" data-sj-move-date="${esc(t.id)}" title="Đổi ngày">Ngày</button>
+                    <button type="button" class="sj-op-btn" data-sj-dup="${esc(t.id)}" title="Nhân bản">Nhân</button>
+                    <button type="button" class="sj-op-btn danger" data-sj-del="${esc(t.id)}" title="Xoá">Xoá</button>
+                  </div>`;
+
+            return `
+              <tr class="lg-mod-row ${isFlagged ? "is-flagged" : ""} ${isHl ? "is-highlight" : ""}" data-trip-id="${esc(t.id)}">
+                <td class="lg-mod-bk">
+                  <div class="lg-mod-bk-main">
+                    <strong>${esc(bookingsSummary)}</strong>
+                    ${exp.rowCount > 1 ? `<span class="sj-combine-badge">Combine ×${exp.rowCount}</span>` : ""}
+                    ${isFlagged && issue ? `<span class="sj-chip warn-flag" title="${esc(issue.message)}">! ${esc(issue.badge)}</span>` : ""}
+                  </div>
+                  ${refsMeta ? `<div class="lg-mod-bk-sub">${esc(refsMeta)}</div>` : ""}
+                </td>
+                <td class="lg-mod-veh">
+                  <span class="lg-veh-pill">${esc(trucksSummary)}</span>
+                  ${volSummary ? `<div class="lg-mod-vol">${esc(volSummary)}</div>` : ""}
+                </td>
+                <td class="lg-mod-time">
+                  <div class="lg-mod-clock">${esc(inOutMain)}</div>
+                  ${durText ? `<div class="lg-mod-dur">${esc(durText)}${t.deductLunch !== false ? " · -trưa" : ""}</div>` : ""}
+                </td>
+                <td class="lg-mod-fees">
+                  <div class="lg-chip-row">${chips.join("") || '<span class="lg-muted">Không phát sinh</span>'}</div>
+                  ${noteLine ? `<div class="lg-mod-note">${esc(noteLine)}</div>` : ""}
+                </td>
+                <td class="lg-mod-amt">
+                  <strong>${fmt(calc.tripTotal)} đ</strong>
+                </td>
+                <td class="lg-mod-ops">${actionCell}</td>
+              </tr>
+            `;
+          })
+          .join("");
+
+        return `
+          <div class="lg-day-group">
+            <div class="lg-day-head">
+              <div class="lg-day-title">
+                ${wd ? `<span class="lg-wd-pill">${esc(wd)}</span>` : ""}
+                <strong>${esc(g.dateLabel || "Chưa có ngày")}</strong>
+                <span class="lg-day-cnt">${g.items.length} chuyến</span>
+              </div>
+              <div class="lg-day-sum">Cộng ngày: <strong>${fmt(dayTotal)} đ</strong></div>
+            </div>
+            <div class="lg-modern-table-wrap">
+              <table class="lg-modern-table">
+                <thead>
+                  <tr>
+                    <th>Booking / Ref</th>
+                    <th>Xe &amp; Vol</th>
+                    <th>In → Out</th>
+                    <th>Phát sinh &amp; NOTE</th>
+                    <th class="num">Thành tiền</th>
+                    <th class="act">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>${rowsHtml}</tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    return `
+      <div class="lg-modern-wrap">
+        ${groupsHtml}
+        <div class="lg-modern-footer">
+          <div class="lg-modern-totals">
+            <div class="lg-mf-item"><span>Trước thuế</span><strong>${fmt(sum.subtotal)} đ</strong></div>
+            <div class="lg-mf-item"><span>${sjState.vatOn ? `VAT ${round3(sum.vatRate)}%` : "Không VAT"}</span><strong>${fmt(sum.vatTax)} đ</strong></div>
+            <div class="lg-mf-item grand"><span>Tổng sau thuế</span><strong>${fmt(sum.grandTotal)} đ</strong></div>
+          </div>
+          <button type="button" class="btn btn-primary lg-btn-primary" id="sjExcelBtnInline">Xuất Excel 18 cột ↗</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderSpotlight() {
+    const modal = $("#sjSpotlightModal");
+    if (!modal) return;
+    modal.hidden = !showSpotlight;
+    if (!showSpotlight) return;
+
+    const actionsEl = $("#sjSpotlightActionsBar");
+    const resultsEl = $("#sjSpotlightResults");
+    const q = norm($("#sjSpotlightInput")?.value || "");
+
+    const commands = [
+      { id: "excel", label: "Xuất Excel (.xlsx)", hint: autoExportFileName(sjState.trips) + ".xlsx" },
+      { id: "print", label: "In / Xuất PDF", hint: "Khổ ngang A4" },
+      { id: "save", label: "Lưu kỳ hiện tại", hint: `${sjArchives.length} bản đã lưu` },
+      { id: "view", label: stmtViewMode === "modern" ? "Chuyển sang Bảng chuẩn Excel 18 cột" : "Chuyển sang Xem gọn", hint: "Đổi chế độ xem" },
+      { id: "batch", label: entryMode === "batch" ? "Quay lại Form Nhập lẻ" : "Mở chế độ Dán Excel", hint: "Nhập hàng loạt" },
+      { id: "tariff", label: "Mở Bảng giá Tariff", hint: getTariff(sjState.defaultFactory).local },
+    ];
+
+    if (actionsEl) {
+      actionsEl.innerHTML = commands
+        .slice(0, 4)
+        .map((c) => `<button type="button" class="lg-spot-chip" data-spotlight-cmd="${esc(c.id)}">${esc(c.label)}</button>`)
+        .join("");
+    }
+
+    if (!resultsEl) return;
+    const matchedCmds = q ? commands.filter((c) => norm(c.label + " " + c.hint).includes(q)) : commands.slice(0, 3);
+    const matchedTrips = sjState.trips
+      .filter((t) => {
+        if (!q) return true;
+        const hay = norm(`${t.date} ${t.bookingRefsText} ${t.bookingsText} ${t.shipmentsText} ${t.contsText} ${t.truckCode} ${t.note}`);
+        return hay.includes(q);
+      })
+      .slice(0, 12);
+
+    const cmdHtml = matchedCmds
+      .map(
+        (c) => `
+        <button type="button" class="lg-spot-row" data-spotlight-cmd="${esc(c.id)}" role="option">
+          <span class="lg-spot-badge">Lệnh</span>
+          <strong>${esc(c.label)}</strong>
+          <small>${esc(c.hint)}</small>
+        </button>`
+      )
+      .join("");
+
+    const tripHtml = matchedTrips
+      .map((t) => {
+        const calc = calcTripDetails(t);
+        const title = t.bookingsText || t.bookingRefsText || t.contsText || t.shipmentsText || "(Chuyến)";
+        return `
+          <button type="button" class="lg-spot-row" data-spotlight-trip="${esc(t.id)}" role="option">
+            <span class="lg-spot-date">${esc(normalizeDateLabel(t.date) || "—")}</span>
+            <strong>${esc(title)}</strong>
+            <small>${esc(t.truckCode || "8T")}${t.note ? ` · ${esc(t.note)}` : ""}</small>
+            <span class="lg-spot-amt">${fmtShortVnd(calc.tripTotal)}</span>
+          </button>`;
+      })
+      .join("");
+
+    resultsEl.innerHTML =
+      cmdHtml + tripHtml ||
+      `<div class="lg-spot-empty">Không tìm thấy chuyến hay lệnh nào khớp "${esc($("#sjSpotlightInput")?.value || "")}"</div>`;
+  }
+
+  function openSpotlight() {
+    showSpotlight = true;
+    showQuickMenu = false;
+    closeDateCal();
+    renderQuickMenuUi();
+    renderSpotlight();
+    const inp = $("#sjSpotlightInput");
+    if (inp) {
+      inp.value = "";
+      renderSpotlight();
+      setTimeout(() => inp.focus?.(), 20);
+    }
+  }
+
+  function closeSpotlight() {
+    if (!showSpotlight) return;
+    showSpotlight = false;
+    const modal = $("#sjSpotlightModal");
+    if (modal) modal.hidden = true;
+  }
+
   function renderSunjune() {
     if (!$("#vSunjune")) return;
     const allSum = calcStatementSummary(sjState.trips);
@@ -3527,7 +4016,15 @@
     }
 
     renderAuditBar(audit);
-    if ($("#sjPreview")) $("#sjPreview").innerHTML = buildStatementHtml(filteredTrips(), false, audit.flaggedTripIds, audit);
+    const previewEl = $("#sjPreview");
+    if (previewEl) {
+      const list = filteredTrips();
+      previewEl.className = stmtViewMode === "modern" ? "sj-paper-modern" : "paper sj-paper";
+      previewEl.innerHTML =
+        stmtViewMode === "modern"
+          ? buildModernStatementHtml(list, audit)
+          : buildStatementHtml(list, false, audit.flaggedTripIds, audit);
+    }
     if (entryMode === "batch") renderBatchPreview();
   }
 
@@ -3801,7 +4298,30 @@
       }
     });
     document.addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key?.toLowerCase?.() === "k") {
+        if (typeof activeTab !== "undefined" && activeTab === "sunjune") {
+          e.preventDefault();
+          if (showSpotlight) closeSpotlight();
+          else openSpotlight();
+        }
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        if (
+          typeof activeTab !== "undefined" &&
+          activeTab === "sunjune" &&
+          activeSubPage === "work" &&
+          entryMode === "form" &&
+          !showSpotlight &&
+          !showDateCal
+        ) {
+          e.preventDefault();
+          saveDraftTrip();
+        }
+        return;
+      }
       if (e.key === "Escape") {
+        if (showSpotlight) closeSpotlight();
         if (showQuickMenu) {
           showQuickMenu = false;
           renderQuickMenuUi();
@@ -3810,6 +4330,46 @@
           closeDateCal();
         }
       }
+    });
+
+    bindClick("#sjSpotlightBtn", openSpotlight);
+    on("#sjSpotlightInput", "input", renderSpotlight);
+    on("#sjSpotlightModal", "click", (e) => {
+      if (e.target?.id === "sjSpotlightModal") {
+        closeSpotlight();
+        return;
+      }
+      const tripBtn = e.target.closest("[data-spotlight-trip]");
+      if (tripBtn) {
+        const id = tripBtn.dataset.spotlightTrip;
+        closeSpotlight();
+        jumpToTripRow(id);
+        return;
+      }
+      const cmdBtn = e.target.closest("[data-spotlight-cmd]");
+      if (cmdBtn) {
+        const cmd = cmdBtn.dataset.spotlightCmd;
+        closeSpotlight();
+        if (cmd === "excel") $("#sjExcelBtn")?.click();
+        else if (cmd === "print") $("#sjPrintBtn")?.click();
+        else if (cmd === "save") $("#sjSaveArchiveBtn")?.click();
+        else if (cmd === "view") {
+          stmtViewMode = stmtViewMode === "modern" ? "excel" : "modern";
+          updateStmtViewUi();
+        } else if (cmd === "batch") {
+          entryMode = entryMode === "batch" ? "form" : "batch";
+          updateEntryModeUi();
+        } else if (cmd === "tariff") {
+          activeSubPage = "tariff";
+          updateSubPageUi();
+        }
+      }
+    });
+    on("#sjViewSwitch", "click", (e) => {
+      const btn = e.target.closest("[data-stmt-view]");
+      if (!btn) return;
+      stmtViewMode = btn.dataset.stmtView === "excel" ? "excel" : "modern";
+      updateStmtViewUi();
     });
 
     // Thanh Kiểm soát dữ liệu (sổ / thu gọn + Đi tới dòng / Sửa ngay)
@@ -4284,22 +4844,45 @@
       }
     });
 
-    // Khối 2: Chi phí phát sinh
-    const bindNumFee = (sel, field, lockKey) => {
-      on(sel, "input", (e) => {
-        const val = parseFloat(e.target.value);
-        draft[field] = isNaN(val) ? 0 : Math.max(0, val);
-        if (lockKey) manualLocks[lockKey] = true;
-        if (!manualLocks.note) {
-          draft.note = buildAutoNote(draft);
-          if ($("#sjNote")) $("#sjNote").value = draft.note;
-        }
-        updateDraftAmountsUi();
-      });
+    // Khối 2: Chi phí phát sinh (hỗ trợ cả gõ số trực tiếp lẫn nút stepper − / +)
+    const FEE_FIELD_SPEC = {
+      sjExtraTrucks: { field: "extraTrucks", lockKey: "extraTrucks", min: 0, max: 10, integer: true },
+      sjWaitHours: { field: "waitHours", lockKey: "waitHours", min: 0, max: 999, integer: false },
+      sjOvernightCount: { field: "overnightCount", lockKey: "overnightCount", min: 0, max: 10, integer: true },
+      sjCancelCount: { field: "cancelCount", lockKey: null, min: 0, max: 5, integer: true },
     };
-    bindNumFee("#sjExtraTrucks", "extraTrucks", "extraTrucks");
-    bindNumFee("#sjWaitHours", "waitHours", "waitHours");
-    bindNumFee("#sjOvernightCount", "overnightCount", "overnightCount");
+    const applyFeeFieldValue = (inputId, rawVal, syncInputEl = false) => {
+      const spec = FEE_FIELD_SPEC[inputId];
+      if (!spec || !draft) return;
+      const parsed = spec.integer ? parseInt(rawVal, 10) : parseFloat(rawVal);
+      const clamped = isNaN(parsed) ? 0 : Math.max(spec.min, Math.min(spec.max, parsed));
+      draft[spec.field] = spec.integer ? Math.round(clamped) : Math.round(clamped * 100) / 100;
+      if (spec.lockKey) manualLocks[spec.lockKey] = true;
+      if (syncInputEl) {
+        const el = $(`#${inputId}`);
+        if (el) el.value = String(draft[spec.field]);
+      }
+      if (!manualLocks.note) {
+        draft.note = buildAutoNote(draft);
+        if ($("#sjNote")) $("#sjNote").value = draft.note;
+      }
+      updateDraftAmountsUi();
+    };
+    Object.keys(FEE_FIELD_SPEC).forEach((id) => {
+      on(`#${id}`, "input", (e) => applyFeeFieldValue(id, e.target.value, false));
+      on(`#${id}`, "change", (e) => applyFeeFieldValue(id, e.target.value, true));
+    });
+    on("#sjFeesCard", "click", (e) => {
+      const stepBtn = e.target.closest("[data-step-target]");
+      if (!stepBtn) return;
+      const targetId = stepBtn.dataset.stepTarget;
+      const step = parseFloat(stepBtn.dataset.step) || 0;
+      const inp = $(`#${targetId}`);
+      if (!inp) return;
+      const cur = parseFloat(inp.value) || 0;
+      const next = Math.round((cur + step) * 100) / 100;
+      applyFeeFieldValue(targetId, next, true);
+    });
 
     on("#sjTollFee", "input", (e) => {
       draft.tollFeeRaw = e.target.value;
@@ -4326,15 +4909,6 @@
     bindClick("#sjToggleComposer", () => {
       composerCollapsed = !composerCollapsed;
       updateComposerCollapseUi();
-    });
-
-    on("#sjCancelCount", "change", (e) => {
-      draft.cancelCount = Math.max(0, parseInt(e.target.value, 10) || 0);
-      if (!manualLocks.note) {
-        draft.note = buildAutoNote(draft);
-        if ($("#sjNote")) $("#sjNote").value = draft.note;
-      }
-      updateDraftAmountsUi();
     });
 
     const onShellChange = () => {
@@ -4494,6 +5068,19 @@
         saveState();
         renderSunjune();
         toast("Đã xoá chuyến (có thể bấm Hoàn tác nếu lỡ tay).");
+        return;
+      }
+      if (e.target.closest("[data-sj-empty-batch]")) {
+        entryMode = "batch";
+        updateEntryModeUi();
+        return;
+      }
+      if (e.target.closest("[data-sj-empty-sample]")) {
+        $("#sjLoadSample")?.click();
+        return;
+      }
+      if (e.target.closest("#sjExcelBtnInline")) {
+        $("#sjExcelBtn")?.click();
       }
     });
 
@@ -4531,14 +5118,29 @@
     updateSubPageUi();
     updateComposerCollapseUi();
     updateEntryModeUi();
+    updateStmtViewUi();
     syncDraftToForm();
     renderSunjune();
+    refreshAllLenses();
+    try {
+      if (typeof ResizeObserver === "function" && typeof window !== "undefined") {
+        const ro = new ResizeObserver(() => refreshAllLenses());
+        ["#sjSubnav", "#sjModeSwitch", "#sjViewSwitch"].forEach((sel) => {
+          const el = $(sel);
+          if (el) ro.observe(el);
+        });
+      }
+    } catch {}
   }
 
   LG_TABS.sunjune = {
     inited: false,
     init: initSunjune,
-    onShow: renderSunjune,
+    onShow: () => {
+      renderSunjune();
+      refreshAllLenses();
+      renderTimelineBar();
+    },
     onConfigChange: renderSunjune,
     _test: {
       expandDraftRows,

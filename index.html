@@ -5,37 +5,63 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Ligentia WorkSpace · Bảng kê phí</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
-  <link rel="stylesheet" href="styles.css?v=20261214a">
+  <link rel="stylesheet" href="styles.css?v=20261216c">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 </head>
 <body>
-  <div id="app">
-    <header class="topbar">
-      <div class="topbar-inner">
-        <div class="brand">
-          <div class="brand-logo"><img id="bl" src="logo-ligentia.png" alt="Ligentia"></div>
-          <div class="brand-text">
-            <strong>Ligentia Workspace</strong>
-            <span>Bảng kê phí vận hành</span>
+  <!-- Procedural Optical Refraction & Gooey Metaball SVG Filters (never display:none) -->
+  <svg id="lgOpticalFilters" aria-hidden="true" style="position:fixed;width:0;height:0;overflow:hidden;pointer-events:none;">
+    <defs>
+      <filter id="lg-refract-pill" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
+        <feImage id="lgMapPill" result="map" preserveAspectRatio="none" />
+        <feDisplacementMap in="SourceGraphic" in2="map" scale="20" xChannelSelector="R" yChannelSelector="G" />
+      </filter>
+      <filter id="lg-refract-panel" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
+        <feImage id="lgMapPanel" result="map" preserveAspectRatio="none" />
+        <feDisplacementMap in="SourceGraphic" in2="map" scale="12" xChannelSelector="R" yChannelSelector="G" />
+      </filter>
+      <filter id="lg-goo">
+        <feGaussianBlur in="SourceGraphic" stdDeviation="6" result="blur" />
+        <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9" result="goo" />
+        <feComposite in="SourceGraphic" in2="goo" operator="atop" />
+      </filter>
+    </defs>
+  </svg>
+
+  <!-- Clean Atmospheric Backdrop + Uncut Corner Rainbow Contours (No Grid) -->
+  <div class="lg-wallpaper" aria-hidden="true">
+    <div class="lg-wallpaper-aurora"></div>
+    <div class="lg-wallpaper-waves"></div>
+  </div>
+
+  <div id="app" class="lg-app">
+    <div class="lg-main">
+      <header id="globalTopbar" class="topbar lg-topbar-wrap">
+        <div class="lg-topbar">
+          <div class="lg-topbar-left">
+            <div class="lg-brand-pill glass-clear glass-specular" title="Ligentia WorkSpace">
+              <div class="lg-brand-logo">
+                <img id="bl" src="logo-ligentia.png" alt="Ligentia">
+              </div>
+              <div class="brand-text">
+                <strong class="lg-brand-name">Ligentia WorkSpace</strong>
+                <span id="globalTopSubtitle">Bảng kê Daily</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="lg-topbar-right">
+            <div class="lg-pill-group glass-clear glass-specular">
+              <span id="srvStatus" class="srv-pill lg-srv-pill" title="Trạng thái máy chủ VCB & Gemini AI">Đang kiểm tra máy chủ...</span>
+              <span class="lg-group-sep" aria-hidden="true"></span>
+              <button type="button" class="btn btn-primary lg-btn lg-btn-primary" id="pick">Chọn file Excel</button>
+            </div>
           </div>
         </div>
+      </header>
 
-        <nav class="tabs" aria-label="Điều hướng chính">
-          <button type="button" data-v="main" class="tab on">Bảng kê Daily</button>
-          <button type="button" data-v="sunjune" class="tab">Bảng kê Sunjune</button>
-          <button type="button" data-v="set" class="tab">Thông tin công ty</button>
-        </nav>
-
-        <div class="topbar-actions">
-          <span id="srvStatus" class="srv-pill" title="Trạng thái máy chủ VCB & Gemini AI">Đang kiểm tra máy chủ...</span>
-          <button type="button" class="btn btn-primary" id="pick">Chọn file Excel</button>
-        </div>
-      </div>
-    </header>
-
-    <main class="container">
+      <main class="container">
       <section id="vMain">
         <input id="f" type="file" accept=".xlsx,.xls,.xlsm,.csv" hidden>
 
@@ -218,11 +244,50 @@
         </div>
       </section>
     </main>
+    </div>
   </div>
 
+  <!-- Floating Vertical Left Dock (Always Left Edge) -->
+  <nav class="lg-dock glass-regular glass-specular" id="lgMacDock" aria-label="Chuyển bảng kê">
+    <button type="button" class="lg-dock-item on is-active" data-v="main" aria-label="Bảng kê Daily">
+      <span class="lg-dock-tip glass-sheet-strong">Bảng kê Daily</span>
+      <span class="lg-dock-icon icon-daily">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+          <polyline points="14 2 14 8 20 8"/>
+          <line x1="8" y1="13" x2="16" y2="13"/>
+          <line x1="8" y1="17" x2="13" y2="17"/>
+        </svg>
+      </span>
+      <span class="lg-dock-dot" aria-hidden="true"></span>
+    </button>
+
+    <button type="button" class="lg-dock-item" data-v="sunjune" aria-label="Bảng kê Sunjune">
+      <span class="lg-dock-tip glass-sheet-strong">Bảng kê Sunjune</span>
+      <span class="lg-dock-icon icon-sunjune">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="16" rx="3"/>
+          <path d="M3 10h18M9 4v16"/>
+        </svg>
+      </span>
+      <span class="lg-dock-dot" aria-hidden="true"></span>
+    </button>
+
+    <button type="button" class="lg-dock-item" data-v="set" aria-label="Thông tin công ty">
+      <span class="lg-dock-tip glass-sheet-strong">Thông tin công ty</span>
+      <span class="lg-dock-icon icon-company">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 21h18M5 21V7l8-4v18M19 21V11l-6-4"/>
+        </svg>
+      </span>
+      <span class="lg-dock-dot" aria-hidden="true"></span>
+    </button>
+  </nav>
+
+  <div id="lgToastStack" class="lg-toast-stack" aria-live="polite"></div>
   <div id="printArea"></div>
-  <script src="core.js?v=20261214a"></script>
-  <script src="bang-ke-daily.js?v=20261214a"></script>
-  <script src="bang-ke-sunjune.js?v=20261214a"></script>
+  <script src="core.js?v=20261216c"></script>
+  <script src="bang-ke-daily.js?v=20261216c"></script>
+  <script src="bang-ke-sunjune.js?v=20261216c"></script>
 </body>
 </html>

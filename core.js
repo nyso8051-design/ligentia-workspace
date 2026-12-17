@@ -164,11 +164,17 @@ const save = () => {
 };
 
 function toast(msg, ms = 3500) {
+  if (typeof document === "undefined" || typeof document.createElement !== "function") return;
+  const host = $("#lgToastStack") || document.body;
   const t = document.createElement("div");
-  t.className = "toast";
+  t.className = "toast lg-toast glass-sheet-strong";
   t.textContent = msg;
-  document.body.appendChild(t);
-  setTimeout(() => t.remove(), ms);
+  host.appendChild(t);
+  setTimeout(() => {
+    try {
+      t.remove();
+    } catch {}
+  }, ms);
 }
 
 /* ---------- Đọc số thành chữ tiếng Việt ---------- */
@@ -452,14 +458,120 @@ function notifyConfigChange() {
   });
 }
 
+function applyThemeFromQuery() {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  try {
+    const params = typeof URLSearchParams === "function" ? new URLSearchParams(window.location?.search || "") : null;
+    const forced = params?.get("theme");
+    if (forced === "dark" || forced === "light") {
+      document.documentElement.dataset.theme = forced;
+    } else if (typeof window.matchMedia === "function") {
+      const mq = window.matchMedia("(prefers-color-scheme: dark)");
+      document.documentElement.dataset.theme = mq?.matches ? "dark" : "light";
+      mq?.addEventListener?.("change", (ev) => {
+        if (!params?.get("theme")) {
+          document.documentElement.dataset.theme = ev.matches ? "dark" : "light";
+        }
+      });
+    }
+    const tabParam = params?.get("tab");
+    if (tabParam && ["main", "sunjune", "set"].includes(tabParam)) {
+      activeTab = tabParam;
+    }
+  } catch {}
+}
+
+function buildBevelDisplacementMap(w = 240, h = 64, radius = 24, bevel = 10) {
+  if (typeof document === "undefined" || typeof document.createElement !== "function") return "";
+  try {
+    const canvas = document.createElement("canvas");
+    if (!canvas || typeof canvas.getContext !== "function") return "";
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx || typeof ctx.createImageData !== "function") return "";
+    const img = ctx.createImageData(w, h);
+    const d = img.data;
+    const halfW = w / 2;
+    const halfH = h / 2;
+    const r = Math.min(radius, halfW, halfH);
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const px = Math.abs(x - halfW) - (halfW - r);
+        const py = Math.abs(y - halfH) - (halfH - r);
+        const qx = Math.max(px, 0);
+        const qy = Math.max(py, 0);
+        const distOutside = Math.hypot(qx, qy) + Math.min(Math.max(px, py), 0);
+        const distEdge = -distOutside;
+
+        let nx = 0;
+        let ny = 0;
+        if (distEdge >= 0 && distEdge < bevel) {
+          const t = (bevel - distEdge) / bevel;
+          const strength = Math.sin(t * Math.PI * 0.5);
+          if (px > py && px > 0 && py > 0) {
+            const len = Math.hypot(px, py) || 1;
+            nx = (Math.sign(x - halfW) * px / len) * strength;
+            ny = (Math.sign(y - halfH) * py / len) * strength;
+          } else if (px >= py) {
+            nx = Math.sign(x - halfW) * strength;
+          } else {
+            ny = Math.sign(y - halfH) * strength;
+          }
+        }
+        const i = (y * w + x) * 4;
+        d[i] = Math.round(128 + nx * 120);
+        d[i + 1] = Math.round(128 + ny * 120);
+        d[i + 2] = 128;
+        d[i + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    return canvas.toDataURL();
+  } catch {
+    return "";
+  }
+}
+
+function initOpticalRefractionMaps() {
+  if (typeof document === "undefined") return;
+  try {
+    const pillEl = $("#lgMapPill");
+    const panelEl = $("#lgMapPanel");
+    if (pillEl && typeof pillEl.setAttribute === "function") {
+      const url = buildBevelDisplacementMap(260, 56, 28, 12);
+      if (url) pillEl.setAttribute("href", url);
+    }
+    if (panelEl && typeof panelEl.setAttribute === "function") {
+      const url = buildBevelDisplacementMap(320, 220, 26, 14);
+      if (url) panelEl.setAttribute("href", url);
+    }
+  } catch {}
+}
+
 function show(v) {
   if (!["main", "sunjune", "set"].includes(v)) v = "main";
   activeTab = v;
   if ($("#vMain")) $("#vMain").hidden = v !== "main";
   if ($("#vSunjune")) $("#vSunjune").hidden = v !== "sunjune";
   if ($("#vSet")) $("#vSet").hidden = v !== "set";
+  if ($("#globalTopbar")) $("#globalTopbar").hidden = v === "sunjune";
+  if ($("#globalTopSubtitle")) {
+    $("#globalTopSubtitle").textContent = v === "set" ? "Thông tin công ty phát hành" : "Bảng kê Daily";
+  }
   if ($("#pick")) $("#pick").hidden = v !== "main";
-  document.querySelectorAll("[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
+  if (typeof document.querySelectorAll === "function") {
+    document.querySelectorAll("[data-v]").forEach((b) => {
+      const active = b.dataset?.v === v;
+      b.classList?.toggle("on", active);
+      b.classList?.toggle("is-active", active);
+      if (typeof b.setAttribute === "function" && typeof b.removeAttribute === "function") {
+        if (active) b.setAttribute("aria-current", "page");
+        else b.removeAttribute("aria-current");
+      }
+    });
+  }
 
   const mod = LG_TABS[v];
   if (mod) {
@@ -586,6 +698,8 @@ bindClick("#rs", () => {
 
 /* ---------- Khởi tạo kết nối Server / Static Cloud ---------- */
 async function init() {
+  applyThemeFromQuery();
+  initOpticalRefractionMaps();
   if ($("#bl") && cfg.logo) $("#bl").src = cfg.logo;
   if ($("#sl") && cfg.logo) $("#sl").src = cfg.logo;
   fillFx();
