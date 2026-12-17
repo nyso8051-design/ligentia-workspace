@@ -66,17 +66,6 @@ code {
   border-bottom: 1px solid var(--line);
 }
 
-.topbar::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 2.5px;
-  background: linear-gradient(90deg, #d9468f 0%, #6b68b8 28%, #3898d4 56%, #6ec295 80%, #f0c238 100%);
-  opacity: 0.8;
-}
-
 .topbar-inner {
   position: relative;
   z-index: 1;
@@ -4081,6 +4070,12 @@ header.topbar {
   height: auto !important;
 }
 
+header.topbar::after,
+.topbar::after {
+  content: none !important;
+  display: none !important;
+}
+
 .lg-topbar-wrap {
   position: sticky;
   top: 0;
@@ -4546,6 +4541,7 @@ header.topbar {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
+  align-items: stretch;
 }
 
 .sj-field {
@@ -4566,7 +4562,9 @@ header.topbar {
   background: var(--tahoe-tile-bg);
   border: 1px solid var(--glass-border);
   border-radius: 15px;
-  padding: 8px 11px 7px;
+  padding: 8px 11px 8px;
+  gap: 4px;
+  justify-content: flex-start;
   box-shadow: var(--tahoe-specular), 0 2px 10px rgba(15, 23, 42, 0.04);
   transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
 }
@@ -4585,24 +4583,30 @@ header.topbar {
 .lg-composer-left .sj-field textarea,
 .lg-composer-left .sj-field select {
   width: 100%;
+  height: 26px;
+  min-height: 26px;
   border: 0 !important;
   background: transparent !important;
   color: var(--ink) !important;
   box-shadow: none !important;
-  padding: 1px 0 !important;
-  min-height: 22px;
-  font-size: 13px !important;
+  padding: 4px 0 !important;
+  font-size: 12.5px !important;
+  line-height: 18px !important;
   font-weight: 600;
   letter-spacing: -0.01em;
   border-radius: 0 !important;
+  box-sizing: border-box;
 }
 
 .lg-composer-left .sj-field textarea.sj-multi {
-  min-height: 34px;
-  font-size: 12px !important;
-  line-height: 1.32;
+  height: 26px;
+  min-height: 26px;
+  padding: 4px 0 !important;
+  font-size: 12.5px !important;
+  line-height: 18px !important;
   resize: none;
   overflow-y: auto;
+  vertical-align: top;
 }
 
 .lg-composer-left .sj-field input:focus,
@@ -4617,16 +4621,20 @@ header.topbar {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
+  height: 26px;
   gap: 6px;
 }
 
 .lg-composer-left .sj-truck-quick {
   width: auto !important;
   max-width: 68px;
-  font-size: 11.5px !important;
+  height: 24px !important;
+  min-height: 24px !important;
+  line-height: 20px !important;
+  font-size: 12px !important;
   font-weight: 600;
   color: var(--accent-text) !important;
-  padding: 2px 4px !important;
+  padding: 0 5px !important;
   border-radius: 8px !important;
   background: var(--surface-alt) !important;
   cursor: pointer;
@@ -5001,7 +5009,9 @@ header.topbar {
 
 /* Compact Tổng tạm tính matching the fee tiles above */
 .lg-composer-right .sj-composer-foot {
-  margin-top: 2px;
+  margin: 2px 0 0 !important;
+  width: 100%;
+  box-sizing: border-box;
   padding: 8px 11px !important;
   border-radius: 15px !important;
   background: var(--tahoe-tile-bg) !important;
@@ -5012,6 +5022,11 @@ header.topbar {
   align-items: center !important;
   justify-content: space-between !important;
   gap: 10px;
+}
+
+.lg-composer-right .sj-draft-total {
+  text-align: left;
+  padding: 0 2px;
 }
 
 .sj-draft-total small {
